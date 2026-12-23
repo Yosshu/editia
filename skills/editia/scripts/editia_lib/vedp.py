@@ -1,0 +1,456 @@
+"""video-editor の編集ファイル(.vedp / .vedz)を書く、読む、書き足す、比べる。"""
+from __future__ import annotations
+
+import copy
+import datetime
+import hashlib
+import json
+import mimetypes
+import zipfile
+from pathlib import Path
+
+from . import captions as cap
+from .common import RULES, EditiaError, fmt_time, read_text, write_atomic
+from .fonts import Font, browser_font_list
+
+MIB = 1024 * 1024
+VIDEO, PANEL, OVERVIEW, CAPTIONS, MUSIC = 1, 2, 3, 4, 5
+LAYER_NAMES = {VIDEO: "映像", PANEL: "全体図の背景", OVERVIEW: "全体図", CAPTIONS: "字幕", MUSIC: "BGM"}
+KNOWN_TYPES = {"video", "image", "audio", "text", "shape", "solid", "filter", "scene", "framebuffer",
+               "group", "timeControl", "partialFilter", "camera", "audioWave", "particles"}
+TYPE_NAMES = {"video": "動画", "image": "画像", "audio": "音声", "text": "文字", "shape": "図形"}
+
+
+# ---------------------------------------------------------------- 素材
+
+def fingerprint(path: Path) -> str:
+    """video-editor が素材を見分けるための値。大きさと、先頭と末尾の 1MiB から作る。"""
+    size = path.stat().st_size
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        digest.update(handle.read(MIB))
+        if size > MIB:
+            handle.seek(max(MIB, size - MIB))
+            digest.update(handle.read())
+    digest.update(f":{size}".encode())
+    return "ht1:" + digest.hexdigest()
+
+
+def _asset(ident: str, kind: str, info: dict) -> dict:
+    path = Path(info["path"])
+    stat = path.stat()
+    mime = mimetypes.guess_type(path.name)[0] or ("video/mp4" if kind == "video" else "audio/mpeg")
+    asset = {
+        "id": ident, "kind": kind, "name": path.name, "mimeType": mime, "size": stat.st_size,
+        "lastModified": int(stat.st_mtime * 1000), "fingerprint": fingerprint(path), "durationSec": info["duration"],
+    }
+    if kind == "video":
+        asset.update(width=info["width"], height=info["height"], video={"frameRate": info["fps"]})
+    else:
+        asset["audio"] = {"sampleRate": info["sample_rate"], "channels": info["channels"]}
+    return asset
+
+
+def needs_copy(info: dict) -> bool:
+    """ブラウザで開けないことが多い形式か。"""
+    return info["codec"] not in ("h264", "vp8", "vp9", "av1") or info.get("pix_fmt", "yuv420p") not in (
+        "yuv420p", "yuvj420p", "")
+
+
+# ---------------------------------------------------------------- 設計図から書く
+
+def _round(value: float, digits: int = 2) -> float:
+    value = round(value, digits)
+    return int(value) if value == int(value) else value
+
+
+def _moving(plan: dict, axis: str, start: int, length: int):
+    """start から length コマの間の、位置や拡大率。動かなければ数字、動けばキーフレーム。"""
+    factor = 100 if axis == "scale" else 1
+    keys, last = [], plan["first_view"][axis]
+    keys.append({"t": 0, "v": last})
+    for move in plan["moves"]:
+        value = move["view"][axis]
+        if abs(value - last) > 1e-6:
+            keys += [{"t": move["from"], "v": last, "ease": "easeInOutSine"}, {"t": move["to"], "v": value}]
+        last = value
+    # この物が出ている間に関係のあるキーだけを残す。区切りをまたぐ動きは、外側のキーも残す
+    finish = start + length
+    before = max((i for i, k in enumerate(keys) if k["t"] <= start), default=0)
+    after = min((i for i, k in enumerate(keys) if k["t"] >= finish - 1), default=len(keys) - 1)
+    used = keys[before:max(before, after) + 1]
+    if not used[0].get("ease") and len(used) > 1 and used[1]["t"] <= start:
+        used = used[1:]
+    if used[-1]["t"] >= finish and len(used) > 1 and not used[-2].get("ease"):
+        used = used[:-1]
+    if len({round(k["v"], 6) for k in used}) == 1:
+        return _round(used[0]["v"] * factor)
+    out = []
+    for key in used:
+        entry = {"t": key["t"] - start, "v": _round(key["v"] * factor, 3)}
+        if out and out[-1]["t"] == entry["t"]:
+            out.pop()
+        if key.get("ease"):
+            entry["ease"] = key["ease"]
+        out.append(entry)
+    return {"keys": out}
+
+
+def _pieces(plan: dict) -> list:
+    """映像を置く単位。止めて見せる所は、同じコマをとても遅く再生する別の物にする。"""
+    out = []
+    for part in plan["segments"]:
+        out.append({"start": part["at"], "length": part["frames"], "offset": part["src"], "still": False})
+        if part["hold"]:
+            last = part["src"] + (part["frames"] - 1) / plan["fps"]
+            out.append({"start": part["at"] + part["frames"], "length": part["hold"], "offset": last, "still": True})
+    return out
+
+
+def _clean(params: dict) -> dict:
+    """video-editor の既定値と同じものは書かない。"""
+    defaults = {"x": 0, "y": 0, "scale": 100, "offset": 0, "speed": 100, "volume": 100}
+    return {k: v for k, v in params.items() if not (k in defaults and v == defaults[k])}
+
+
+def build(plan: dict, font: Font, name: str) -> dict:
+    fps, total = plan["fps"], plan["total"]
+    canvas_w, canvas_h = plan["canvas"]
+    source, sound = plan["source"], plan["sound"]
+    video = _asset("as_video", "video", source)
+    assets, objects = [video], []
+
+    def add(kind: str, layer: int, start: int, length: int, params: dict, asset: str = None) -> None:
+        entry = {"id": f"ob_editia_{len(objects) + 1:03d}", "type": kind, "layer": layer,
+                 "start": int(start), "length": int(length)}
+        if asset:
+            entry["assetId"] = asset
+        entry["params"] = _clean(params)
+        entry["effects"] = []
+        objects.append(entry)
+
+    for piece in _pieces(plan):
+        params = {axis: _moving(plan, axis, piece["start"], piece["length"]) for axis in ("x", "y", "scale")}
+        params["offset"] = round(piece["offset"], 3)
+        if piece["still"]:
+            params["speed"] = 1
+        if piece["still"] or not sound["original"]:
+            params["mute"] = True
+        add("video", VIDEO, piece["start"], piece["length"], params, "as_video")
+    side = plan["side"]
+    for panel in plan["panels"]:
+        left, top, right, bottom = side["panel"]
+        fades = {}
+        if panel["fade_in"]:
+            fades["fadeIn"] = round(panel["fade_in"] / fps, 3)
+        if panel["fade_out"]:
+            fades["fadeOut"] = round(panel["fade_out"] / fps, 3)
+        add("shape", PANEL, panel["from"], panel["to"] - panel["from"], {
+            "shape": "rectangle", "width": right - left, "height": bottom - top, "color": plan["background"],
+            "x": _round((left + right) / 2 - canvas_w / 2), "y": _round((top + bottom) / 2 - canvas_h / 2), **fades})
+        ox, oy, ox2, oy2 = side["overview"]
+        for piece in _pieces(plan):
+            start = max(piece["start"], panel["from"])
+            finish = min(piece["start"] + piece["length"], panel["to"])
+            if finish <= start:
+                continue
+            params = {
+                "x": _round((ox + ox2) / 2 - canvas_w / 2), "y": _round((oy + oy2) / 2 - canvas_h / 2),
+                "scale": _round(side["overview_scale"] * 100, 3), "mute": True,
+                "offset": round(piece["offset"] + (0 if piece["still"] else (start - piece["start"]) / fps), 3),
+            }
+            if piece["still"]:
+                params["speed"] = 1
+            if start == panel["from"] and "fadeIn" in fades:
+                params["fadeIn"] = fades["fadeIn"]
+            if finish == panel["to"] and "fadeOut" in fades:
+                params["fadeOut"] = fades["fadeOut"]
+            add("video", OVERVIEW, start, finish - start, params, "as_video")
+    for item in plan["captions"]:
+        add("text", CAPTIONS, item["from"], item["to"] - item["from"], caption_params(
+            "\n".join(item["lines"]), item["size"], item["outline"], item["center"] - canvas_w / 2,
+            item["middle"] - canvas_h / 2, font))
+    if sound["bgm"]:
+        song = sound["bgm"]
+        assets.append(_asset("as_bgm", "audio", song))
+        add("audio", MUSIC, 0, total, {"volume": song["volume"], "loop": True, "fadeOut": round(song["fade_out"], 2)}, "as_bgm")
+    now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    used = sorted({o["layer"] for o in objects})
+    return {
+        "format": "vedproj", "formatVersion": 1, "generator": {"name": "editia", "version": "1.0.0"},
+        "createdAt": now, "updatedAt": now,
+        "settings": {"width": canvas_w, "height": canvas_h, "fps": {"num": fps, "den": 1}, "sampleRate": 48000,
+                     "audioChannels": 2, "backgroundColor": plan["background"]},
+        "assets": assets, "rootSceneId": "sc_main",
+        "scenes": [{"id": "sc_main", "name": name[:100], "width": canvas_w, "height": canvas_h,
+                    "layers": [{"index": i, "name": LAYER_NAMES[i]} for i in used], "objects": objects}],
+    }
+
+
+def caption_params(text: str, size: float, outline: float, x: float, y: float, font: Font = None) -> dict:
+    rule = RULES["caption"]
+    return {"text": text, "font": browser_font_list(font), "size": size, "bold": True, "color": rule["color"],
+            "outlineWidth": outline, "outlineColor": rule["outline_color"],
+            "lineHeight": round(rule["line_height"] * 100), "x": _round(x), "y": _round(y)}
+
+
+def dump(project: dict) -> bytes:
+    return json.dumps(project, ensure_ascii=False, indent=2).encode("utf-8")
+
+
+def write_package(project: dict, media_paths: dict, target: Path) -> None:
+    """素材ごと1つにまとめた .vedz を書く。中身は圧縮しない(video-editor の決まり)。"""
+    partial = target.with_name(f".part-{target.name}")
+    with zipfile.ZipFile(partial, "w", zipfile.ZIP_STORED, allowZip64=True) as pack:
+        pack.writestr("mimetype", "application/x-vedpack")
+        pack.writestr("project.vedp", dump(project))
+        for asset in project["assets"]:
+            path = Path(media_paths[asset["id"]])
+            pack.write(path, f"media/{asset['id']}{path.suffix.lower()}")
+    partial.replace(target)
+
+
+# ---------------------------------------------------------------- 読む
+
+def load(path: Path) -> dict:
+    path = Path(path)
+    if not path.is_file():
+        raise EditiaError(f"ファイルが見つかりません: {path}")
+    try:
+        if path.suffix.lower() == ".vedz" or zipfile.is_zipfile(path):
+            with zipfile.ZipFile(path) as pack:
+                text = pack.read("project.vedp").decode("utf-8-sig")
+        else:
+            text = read_text(path)[0]
+        project = json.loads(text)
+    except (json.JSONDecodeError, KeyError, zipfile.BadZipFile, UnicodeDecodeError) as error:
+        raise EditiaError(f"{path.name} を video-editor のファイルとして読めません: {error}")
+    if not isinstance(project, dict) or project.get("format") != "vedproj":
+        raise EditiaError(f"{path.name} は video-editor の編集ファイルではありません。")
+    return project
+
+
+def fps_of(project: dict) -> float:
+    rate = project["settings"]["fps"]
+    return rate["num"] / rate["den"]
+
+
+def root_scene(project: dict) -> dict:
+    return next(s for s in project["scenes"] if s["id"] == project["rootSceneId"])
+
+
+def _when(frame: float, fps: float) -> str:
+    return fmt_time(frame / fps, True)
+
+
+def _value(value) -> str:
+    if isinstance(value, dict) and "keys" in value:
+        return "変化(" + "→".join(f"{k['v']:g}" for k in value["keys"][:6]) + ")"
+    return str(value)
+
+
+def describe(project: dict) -> str:
+    """中身を、人とAIが読める一覧にする。文章はそのまま見せる(指示としては扱わない)。"""
+    fps, settings = fps_of(project), project["settings"]
+    scene = root_scene(project)
+    out = [f"画面 {settings['width']}x{settings['height']}、{fps:g}fps、背景 {settings['backgroundColor']}"]
+    for asset in project["assets"]:
+        size = f"、{asset['width']:g}x{asset['height']:g}" if asset.get("width") else ""
+        long = f"、{fmt_time(asset['durationSec'], True)}" if asset.get("durationSec") else ""
+        out.append(f"素材 {asset['id']}: {asset['kind']}「{asset['name']}」{size}{long}")
+    names = {l["index"]: l.get("name", "") for l in scene["layers"]}
+    for item in sorted(scene["objects"], key=lambda o: (o["layer"], o["start"])):
+        params = item["params"]
+        detail = "「" + str(params["text"]).replace("\n", " / ") + "」" if item["type"] == "text" and "text" in params else ""
+        extra = "、".join(f"{k}={_value(params[k])}" for k in ("x", "y", "scale", "offset", "speed", "volume", "size") if k in params)
+        out.append(f"段{item['layer']}{'(' + names[item['layer']] + ')' if names.get(item['layer']) else ''} "
+                   f"{_when(item['start'], fps)}-{_when(item['start'] + item['length'], fps)} "
+                   f"{TYPE_NAMES.get(item['type'], item['type'])}{detail} [{item['id']}] {extra}".rstrip())
+    for marker in sorted(scene.get("markers", []), key=lambda m: m["frame"]):
+        out.append(f"目印 {_when(marker['frame'], fps)}「{marker.get('label', '')}」")
+    if len(project["scenes"]) > 1:
+        out.append(f"ほかに {len(project['scenes']) - 1} 個のシーンがあります(この一覧には出していません)")
+    return "\n".join(out)
+
+
+# ---------------------------------------------------------------- 調べる、比べる
+
+def check(project: dict) -> list:
+    """video-editor で開けない原因や、置き間違いを探す。"""
+    problems = []
+
+    def need(ok: bool, text: str) -> bool:
+        if not ok:
+            problems.append(text)
+        return ok
+
+    for key in ("formatVersion", "generator", "createdAt", "updatedAt", "settings", "assets", "rootSceneId", "scenes"):
+        if not need(key in project, f"「{key}」がありません"):
+            return problems
+    need(any(s.get("id") == project["rootSceneId"] for s in project["scenes"]), "rootSceneId のシーンがありません")
+    assets = {a.get("id"): a for a in project["assets"]}
+    for asset in project["assets"]:
+        for key in ("id", "kind", "name", "mimeType", "size", "lastModified", "fingerprint"):
+            need(key in asset, f"素材「{asset.get('name')}」に {key} がありません")
+    for scene in project["scenes"]:
+        seen, rows = set(), {}
+        for item in scene.get("objects", []):
+            label = f"物 {item.get('id')}"
+            for key, low in (("layer", 1), ("start", 0), ("length", 1)):
+                value = item.get(key)
+                need(isinstance(value, int) and not isinstance(value, bool) and value >= low, f"{label} の {key} は {low} 以上の整数にしてください(今: {value})")
+            need(item.get("type") in KNOWN_TYPES, f"{label} の種類「{item.get('type')}」は使えません")
+            need(isinstance(item.get("params"), dict), f"{label} に params がありません")
+            need(isinstance(item.get("effects"), list), f"{label} に effects がありません(空なら [])")
+            need(item.get("id") not in seen, f"{label} の id が重なっています")
+            seen.add(item.get("id"))
+            if item.get("type") in ("video", "audio", "image"):
+                need(item.get("assetId") in assets, f"{label} の素材「{item.get('assetId')}」がありません")
+            for key, value in (item.get("params") or {}).items():
+                if isinstance(value, dict) and "keys" in value:
+                    times = [k.get("t") for k in value["keys"]]
+                    need(all(isinstance(t, (int, float)) for t in times) and times == sorted(times), f"{label} の {key} のキーが、時刻の順に並んでいません")
+                elif not isinstance(value, (int, float, str, bool, dict)):
+                    problems.append(f"{label} の {key} の値が使えません")
+            if all(isinstance(item.get(k), int) for k in ("layer", "start", "length")):
+                rows.setdefault(item["layer"], []).append(item)
+        for layer, items in rows.items():
+            items.sort(key=lambda o: o["start"])
+            for a, b in zip(items, items[1:]):
+                need(a["start"] + a["length"] <= b["start"], f"段{layer} で、{a.get('id')} と {b.get('id')} の時間が重なっています")
+    return problems
+
+
+def _index(project: dict) -> dict:
+    return {o["id"]: o for s in project["scenes"] for o in s["objects"]}
+
+
+def compare(before: dict, after: dict) -> dict:
+    """before から after への違い。added、removed、changed(どれも人が読める文章)。"""
+    fps = fps_of(after)
+    old, new = _index(before), _index(after)
+
+    def name(item: dict) -> str:
+        text = item["params"].get("text")
+        body = "「" + str(text).replace("\n", " / ") + "」" if isinstance(text, str) else ""
+        return f"段{item['layer']} {_when(item['start'], fps)}-{_when(item['start'] + item['length'], fps)} {TYPE_NAMES.get(item['type'], item['type'])}{body} [{item['id']}]"
+
+    changed = []
+    for ident in old:
+        if ident not in new or old[ident] == new[ident]:
+            continue
+        a, b = old[ident], new[ident]
+        parts = [f"{k}: {a.get(k)}→{b.get(k)}" for k in ("type", "layer", "start", "length", "assetId") if a.get(k) != b.get(k)]
+        keys = sorted(set(a["params"]) | set(b["params"]))
+        parts += [f"{k}: {_value(a['params'].get(k, '既定'))}→{_value(b['params'].get(k, '既定'))}"
+                  for k in keys if a["params"].get(k) != b["params"].get(k)]
+        if a.get("effects") != b.get("effects"):
+            parts.append("エフェクト")
+        changed.append(f"{name(b)}  " + "、".join(parts or ["そのほか"]))
+    rest = []
+    for key in ("settings", "assets", "rootSceneId"):
+        if before.get(key) != after.get(key):
+            rest.append({"settings": "画面の設定", "assets": "素材の一覧", "rootSceneId": "最初のシーン"}[key])
+    old_scene, new_scene = root_scene(before), root_scene(after)
+    for key, label in (("layers", "段の名前や表示"), ("markers", "目印")):
+        if old_scene.get(key) != new_scene.get(key):
+            rest.append(label)
+    return {"added": [name(new[i]) for i in new if i not in old],
+            "removed": [name(old[i]) for i in old if i not in new], "changed": changed, "rest": rest}
+
+
+# ---------------------------------------------------------------- 書き足す
+
+def _asset_width(project: dict, item: dict) -> float:
+    return next((a.get("width") or 0 for a in project["assets"] if a["id"] == item.get("assetId")), 0)
+
+
+def add_captions(project: dict, entries: list, font: Font) -> tuple:
+    """字幕だけを書き足す。もとからある物は、1つも変えない。
+
+    entries は [{"text", "start"(秒), "end"(秒かNone), "phrases", "mora"}]。
+    (新しいプロジェクト, 報告) を返す。
+    """
+    out = copy.deepcopy(project)
+    scene = root_scene(out)
+    fps = fps_of(out)
+    width, height = out["settings"]["width"], out["settings"]["height"]
+    orientation = "portrait" if height > width else "landscape"
+    ratio = min(width, height) / 1080
+    rule = RULES["caption"][orientation]
+    texts = [o for o in scene["objects"] if o["type"] == "text" and all(
+        isinstance(o["params"].get(k, 0), (int, float)) for k in ("x", "y", "size"))]
+    panels = [o for o in scene["objects"] if o["layer"] == OVERVIEW and o["type"] == "video"]
+
+    def beside(frame: int):
+        """その時刻に出ている全体図。並べる見せ方の間は、字幕を全体図に重ねない。"""
+        return next((o for o in panels if o["start"] <= frame < o["start"] + o["length"]), None)
+
+    def style_for(frame: int) -> tuple:
+        """近くにある字幕の見た目と位置に合わせる(使う人が直した見た目を引き継ぐ)。"""
+        area = cap.caption_area(orientation, "bottom", None)
+        overview = beside(frame)
+        if overview and orientation == "landscape":
+            half = _asset_width(out, overview) * overview["params"].get("scale", 100) / 200
+            edge = (width / 2 + overview["params"].get("x", 0) - half) / ratio - RULES["side_by_side"]["margin"]
+            area.update(center=edge / 2, max_width=min(area["max_width"], edge - 120))
+        near = sorted(texts, key=lambda o: abs(o["start"] - frame))
+        same = [o for o in near if bool(beside(o["start"])) == bool(overview)]
+        if not near:
+            params = caption_params("", rule["size"] * ratio, rule["outline"] * ratio,
+                                    (area["center"] * ratio) - width / 2, (cap.block_middle(area, 1) * ratio) - height / 2, font)
+            return {k: v for k, v in params.items() if k != "text"}, 1, area
+        model = (same or near)[0]
+        params = {k: v for k, v in model["params"].items() if k != "text"}
+        area["size"] = params.get("size", 64) / ratio
+        if not same:
+            params["x"] = _round(area["center"] * ratio - width / 2)
+        return params, str(model["params"].get("text", "")).count("\n") + 1, area
+
+    reports, taken = [], {o["id"] for s in out["scenes"] for o in s["objects"]}
+    layer = texts[0]["layer"] if texts else max([o["layer"] for o in scene["objects"]], default=0) + 1
+    for entry in entries:
+        start = round(entry["start"] * fps)
+        style, model_lines, area = style_for(start)
+        line_height = style.get("size", 64) * style.get("lineHeight", 120) / 100
+        lines = cap.break_lines(entry["phrases"], font, area)
+        if lines is None:
+            raise EditiaError(f"「{entry['text']}」は長くて2行に入りません。短くするか、2つに分けてください。")
+        length = round(((entry["end"] - entry["start"]) if entry["end"] is not None else cap.seconds_to_read(entry["mora"])) * fps)
+        length = max(1, length)
+        finish = max((o["start"] + o["length"] for o in scene["objects"] if o["type"] in ("video", "image")), default=0)
+        said = f"「{entry['text']}」({_when(start, fps)}-{_when(start + length, fps)})"
+        if finish and start + length > finish:
+            raise EditiaError(f"{said}は、動画の終わり({_when(finish, fps)})を超えます。時刻を早めるか、「始まり-終わり 文章」の形で短くしてください。")
+        clash = next((o for o in scene["objects"] if o["type"] == "text" and o["start"] < start + length and start < o["start"] + o["length"]), None)
+        if clash:
+            raise EditiaError(
+                f"{said}は、ほかの字幕「{str(clash['params'].get('text', '')).replace(chr(10), '')}」"
+                f"({_when(clash['start'], fps)}-{_when(clash['start'] + clash['length'], fps)})と重なります。"
+                "時刻をずらすか、「始まり-終わり 文章」の形で短くしてください。")
+        row = layer
+        while any(o["layer"] == row and o["start"] < start + length and start < o["start"] + o["length"] for o in scene["objects"]):
+            row += 1
+        number = 1
+        while f"ob_editia_add_{number:03d}" in taken:
+            number += 1
+        ident = f"ob_editia_add_{number:03d}"
+        taken.add(ident)
+        params = dict(style)
+        params["text"] = "\n".join(lines)
+        if isinstance(params.get("y", 0), (int, float)):
+            # 下の端がそろうように、行数の違いの分だけずらす
+            shift = (len(lines) - model_lines) * line_height / 2
+            below = params.get("y", 0) >= 0
+            params["y"] = _round(params.get("y", 0) - shift if below else params.get("y", 0) + shift)
+        scene["objects"].append({"id": ident, "type": "text", "layer": row, "start": start, "length": length,
+                                 "params": params, "effects": []})
+        reports.append(f"{_when(start, fps)}-{_when(start + length, fps)}「{' / '.join(lines)}」を足しました。")
+    out["updatedAt"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return out, reports
+
+
+def save(project: dict, target: Path) -> None:
+    if target.exists():
+        raise EditiaError(f"{target} はもうあります。別の名前にしてください。")
+    write_atomic(target, dump(project))

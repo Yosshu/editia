@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.DS_Store
+
+# 作品と録画は GitHub に入れない
+*-editia/
+*.mp4
+*.mov
+*.webm
+*.mkv
+*.vedp
+*.vedz
+*.mp3
+*.wav
+*.m4a

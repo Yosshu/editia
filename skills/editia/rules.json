@@ -1,0 +1,44 @@
+{
+  "about": "editia の決まりの数値。スクリプトとチャットAIの両方が、ここだけを見る。長さは秒、位置と大きさは完成動画のpx(左上が0,0)。",
+  "fps": 30,
+  "canvas": {
+    "portrait": [1080, 1920],
+    "landscape": [1920, 1080]
+  },
+  "background": "#1e1e20",
+  "caption": {
+    "mora_per_second": 6,
+    "extra_seconds": 0.5,
+    "min_seconds": 2,
+    "max_delay_seconds": 1,
+    "max_lines": 2,
+    "line_height": 1.3,
+    "color": "#ffffff",
+    "outline_color": "#000000",
+    "portrait": { "size": 60, "outline": 6, "max_width": 700, "bottom_edge": 1240, "top_edge": 300 },
+    "landscape": { "size": 60, "outline": 6, "max_width": 1600, "bottom_edge": 1010, "top_edge": 60 }
+  },
+  "view": {
+    "move_seconds": 1.5,
+    "ending_seconds": 2.5,
+    "max_zoom": 2.5,
+    "max_enlarge": 2.0,
+    "box_margin": 1.2,
+    "safe_top_portrait": 290,
+    "safe_bottom_portrait": 1250,
+    "loose_bottom_portrait": 1560,
+    "safe_edge_landscape": 40,
+    "worth_zoom": 1.35
+  },
+  "side_by_side": {
+    "fade_seconds": 0.4,
+    "margin": 40,
+    "portrait": { "overview_top": 130, "overview_max": [1000, 400] },
+    "landscape": { "overview_max": [620, 1000] }
+  },
+  "sound": {
+    "bgm_volume": 80,
+    "bgm_volume_with_original": 25,
+    "fade_out_seconds": 3
+  }
+}
