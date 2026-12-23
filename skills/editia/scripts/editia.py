@@ -638,8 +638,11 @@ def cmd_receive(args) -> int:
     if given.suffix.lower() in (".vedp", ".vedz"):
         project = vedp.load(given)
         last = work.state.get("edited") or work.state.get("exported")
-        target = next_free(work.folder, "edited", ".vedp")
-        write_atomic(target, vedp.dump(project))
+        target = vedp.free_name(work.folder, "edited", given.suffix.lower())
+        if target.suffix == ".vedz":
+            vedp.repack(project, given, target)
+        else:
+            write_atomic(target, vedp.dump(project))
         work.state["edited"] = target.name
         work.save()
         print(f"受け取りました: {target}\nこれからは、このファイルを正とする。書き出しは video-editor でしてもらう。\n")
@@ -726,7 +729,7 @@ def cmd_vedp(args) -> int:
     problems = vedp.check(project)
     if problems:
         raise EditiaError("書き出した .vedp に誤りがあります: " + "、".join(problems))
-    target = next_free(work.folder, "edit", ".vedp")
+    target = vedp.free_name(work.folder, "edit", ".vedp")
     vedp.save(project, target)
     work.state["exported"] = target.name
     work.save()
@@ -800,16 +803,34 @@ def cmd_vedp_add(args) -> int:
     problems = vedp.check(made)
     if problems:
         raise EditiaError("書き足すと形が崩れます: " + "、".join(problems))
-    target = Path(args.out).expanduser() if args.out else next_free(source.parent, source.stem, ".vedp")
-    vedp.save(made, target)
+    folder = source.parent
+    work = Work.open(folder) if (folder / STATE_FILE).exists() else None
+    # 作品フォルダの中では edited-2、edited-3 と続け、いちばん新しいものを分かりやすくする
+    stem = re.sub(r"-\d+$", "", source.stem) if work else source.stem
+    suffix = source.suffix.lower() if source.suffix.lower() == ".vedz" else ".vedp"
+    target = Path(args.out).expanduser() if args.out else vedp.free_name(folder, stem, suffix)
+    if target.exists():
+        raise EditiaError(f"同じ名前のファイルがあります。上書きはしません: {target}")
+    if target.suffix.lower() == ".vedz" and suffix != ".vedz":
+        raise EditiaError("素材の入っていないファイルなので、.vedz にはできません。名前の終わりを .vedp にしてください。")
+    if target.suffix.lower() == ".vedz":
+        vedp.repack(made, source, target)
+    else:
+        vedp.save(made, target)
     print("\n".join(reports))
     print(f"書き足したファイル: {target}(もとのファイルは変えていない)")
-    folder = source.parent
-    if (folder / STATE_FILE).exists():
-        work = Work.open(folder)
-        if work.state.get("edited") == source.name:
-            work.state["edited"] = target.name
-            work.save()
+    if work and work.state.get("edited") == source.name:
+        work.state["edited"] = target.name
+        work.save()
+    if work and target.suffix.lower() == ".vedp":
+        folders = [folder, Path(work.recording["path"]).parent]
+        paths, missing = vedp.find_media(made, folders)
+        if missing:
+            print("開いたときに素材の場所を聞かれる。使う人が選ぶもの: " + "、".join(a["name"] for a in made["assets"]))
+        else:
+            package = target.with_suffix(".vedz")
+            vedp.write_package(made, paths, package)
+            print(f"素材ごと1つにまとめたもの(素材を聞かれない): {package}")
     return 0
 
 
@@ -838,6 +859,8 @@ def _print_status(work: Work) -> int:
     parsed = instructions.parse(read_text(work.instructions)[0])
     filled = sum(1 for c in parsed.captions if c.text)
     print(f"見せ方の画像: {work.path(LAYOUTS)}\n確認用の動画: {work.path(PREVIEW)}\n指示ファイル: {work.instructions}(文章のある字幕 {filled}個)")
+    if any(l.raw.strip() for l in parsed.cuts):
+        print("途中のカットがあるので、完成動画は、上の長さより短い。")
     modes = "、".join(l.raw.strip() for l in parsed.views if l.text)
     print(f"今の見せ方: {modes or '全体'}")
     outputs = [n for n in state.get("outputs", []) if work.path(n).exists()]
@@ -903,7 +926,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("work", help="作品フォルダ")
     p.add_argument("name", help="場所の名前")
     p.add_argument("box", help="左,上,右,下(%%)")
-    p = add("receive", cmd_receive, "使う人から返ってきた指示ファイルや .vedp を、作品フォルダに受け取る")
+    p = add("receive", cmd_receive, "使う人から返ってきた指示ファイルや .vedp、.vedz を、作品フォルダに受け取る")
     p.add_argument("work", help="作品フォルダ")
     p.add_argument("file", help="返ってきたファイル")
     p = add("check", cmd_check, "指示ファイル全体を調べて、問題を1回にまとめて出す")
@@ -924,8 +947,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--before", help="比べる相手(書き足す前のファイル)")
     p = add("vedp-add", cmd_vedp_add, ".vedp に字幕を書き足した、新しいファイルを作る")
     p.add_argument("file")
-    p.add_argument("--caption", action="append", required=True, help="「0:05 文章」か「0:05-0:08 文章」")
-    p.add_argument("--words", help="読みと区切りの JSON")
+    p.add_argument("--caption", action="append", required=True, help="「0:05 文章」か「0:05-0:08 文章」。時刻は、そのファイルを video-editor で開いたときの時刻(確認用の動画の時刻ではない)")
+    p.add_argument("--words", help="読みと区切りの JSON(captions.json と同じ形)")
     p.add_argument("--out", help="新しいファイルの名前")
     p = add("relink", cmd_relink, "録画を移したとき、新しい場所を教える")
     p.add_argument("work", help="作品フォルダ")

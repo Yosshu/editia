@@ -314,7 +314,8 @@ def review_sheets(video: Path, plan: dict, folder: Path, stem: str, font: Font) 
     for start in range(0, len(ordered), 12):
         group = ordered[start:start + 12]
         target = folder / f"{stem}-{len(out) + 1}.jpg"
-        contact_sheet(info, [(f + 0.5) / plan["fps"] for f in group], target, font,
+        # 指定した時刻の「次の」コマが取れるので、ほんの少し手前を指定して、ちょうどのコマにする
+        contact_sheet(info, [max(0.0, (f - 0.25) / plan["fps"]) for f in group], target, font,
                       notes=[marks[f] for f in group], cell=460, columns=4 if info["width"] < info["height"] else 3)
         out.append(target)
     return out

@@ -120,6 +120,32 @@ class Add(VedpCase):
         params = vedp.root_scene(after)["objects"][-1]["params"]
         self.assertEqual((params["size"], params["y"], params["x"]), (60, 241, 0))
 
+    def test_package_keeps_its_media(self):
+        """素材ごとまとめた .vedz は、中の素材をそのまま残して、編集の中身だけを入れ替える。"""
+        project = self.project()
+        first, second = self.box.path / "edited-1.vedz", self.box.path / "edited-2.vedz"
+        vedp.write_package(project, {"as_video": self.clip}, first)
+        with zipfile.ZipFile(first, "a") as pack:
+            pack.writestr("media/使う人の写真.png", b"abc")
+        after, _ = vedp.add_captions(vedp.load(first), [entry("耳も|描きます", 40)], font())
+        self.assertEqual(vedp.free_name(self.box.path, "edited", ".vedp").name, "edited-2.vedp")
+        vedp.repack(after, first, second)
+        with zipfile.ZipFile(first) as a, zipfile.ZipFile(second) as b:
+            self.assertEqual(a.namelist(), b.namelist())
+            self.assertEqual(b.namelist()[0], "mimetype")
+            for name in a.namelist():
+                if name != "project.vedp":
+                    self.assertEqual(a.read(name), b.read(name))
+            self.assertTrue(all(i.compress_type == zipfile.ZIP_STORED for i in b.infolist()))
+        self.assertEqual(vedp.load(second), after)
+        self.assertEqual(vedp.free_name(self.box.path, "edited", ".vedp").name, "edited-3.vedp")
+
+    def test_media_is_found_by_name_and_size(self):
+        project = self.project()
+        self.assertEqual(vedp.find_media(project, [self.box.path]), ({"as_video": self.clip}, []))
+        self.clip.write_bytes(b"y")
+        self.assertEqual(vedp.find_media(project, [self.box.path]), ({}, ["録画.mp4"]))
+
     def test_never_overwrites(self):
         target = self.box.path / "a.vedp"
         vedp.save(self.project(), target)

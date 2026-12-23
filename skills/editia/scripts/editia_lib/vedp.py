@@ -6,6 +6,7 @@ import datetime
 import hashlib
 import json
 import mimetypes
+import shutil
 import zipfile
 from pathlib import Path
 
@@ -208,6 +209,42 @@ def write_package(project: dict, media_paths: dict, target: Path) -> None:
             path = Path(media_paths[asset["id"]])
             pack.write(path, f"media/{asset['id']}{path.suffix.lower()}")
     partial.replace(target)
+
+
+def repack(project: dict, source: Path, target: Path) -> None:
+    """.vedz の素材はそのままにして、編集の中身だけを入れ替えた、新しい .vedz を書く。"""
+    partial = target.with_name(f".part-{target.name}")
+    with zipfile.ZipFile(source) as old, zipfile.ZipFile(partial, "w", zipfile.ZIP_STORED, allowZip64=True) as pack:
+        for item in old.infolist():
+            if item.filename == "project.vedp":
+                pack.writestr("project.vedp", dump(project))
+                continue
+            entry = zipfile.ZipInfo(item.filename, item.date_time)
+            entry.file_size = item.file_size
+            with old.open(item) as reader, pack.open(entry, "w") as writer:
+                shutil.copyfileobj(reader, writer, MIB)
+    partial.replace(target)
+
+
+def find_media(project: dict, folders: list) -> tuple:
+    """素材のファイルを、名前と大きさで探す。(見つかった場所, 見つからない名前)"""
+    paths, missing = {}, []
+    for asset in project["assets"]:
+        name = Path(asset["name"]).name
+        found = next((f / name for f in folders if (f / name).is_file() and (f / name).stat().st_size == asset["size"]), None)
+        if found:
+            paths[asset["id"]] = found
+        else:
+            missing.append(name)
+    return paths, missing
+
+
+def free_name(folder: Path, stem: str, suffix: str) -> Path:
+    """edited-1.vedp と edited-1.vedz のように、番号が重なって紛らわしくならない名前を返す。"""
+    number = 1
+    while any((folder / f"{stem}-{number}{s}").exists() for s in (".vedp", ".vedz")):
+        number += 1
+    return folder / f"{stem}-{number}{suffix}"
 
 
 # ---------------------------------------------------------------- 読む
