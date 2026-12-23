@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -107,7 +108,8 @@ def run(*args, code: int = 0, cwd: Path = None, script: Path = SCRIPT, env: dict
 
 
 def ffmpeg(*args) -> None:
-    subprocess.run([FFMPEG, "-v", "error", "-y", *map(str, args)], check=True)
+    """テスト用の素材を作る。古い ffmpeg を試すときも、素材はふつうの ffmpeg で作る。"""
+    subprocess.run([shutil.which("ffmpeg") or FFMPEG, "-v", "error", "-y", *map(str, args)], check=True)
 
 
 def digest(path: Path) -> str:

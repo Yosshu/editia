@@ -154,6 +154,8 @@ class Safety(unittest.TestCase):
                 self.assertNotRegex(call, r"\b(brew|apt|apt-get|winget|pip)\b", path.name)
 
     def test_only_standard_library(self):
+        if not hasattr(sys, "stdlib_module_names"):
+            self.skipTest("Python 3.10 以上で調べる")
         known = set(sys.stdlib_module_names) | {"editia_lib", "__future__"}
         for path in (SKILL / "scripts").rglob("*.py"):
             for name in re.findall(r"(?m)^(?:import|from) ([a-z_]+)", path.read_text(encoding="utf-8")):

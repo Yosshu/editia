@@ -258,7 +258,8 @@ def render_fast(info: dict, speed: float, target: Path) -> Path:
     shrink = min(1.0, 3840 / longest)
     w, h = _even(info["width"] * shrink), _even(info["height"] * shrink)
     length = info["duration"] / speed
-    chain = f"setpts=(PTS-STARTPTS)/{speed:.6f},fps=30:start_time=0,{media.normalize_filter(info)},scale={w}:{h}:flags=lanczos,setsar=1"
+    # 古い ffmpeg では、終わりの時刻が速くする前のまま伝わり、最後のコマが延々と続くので、長さを決めておく
+    chain = f"setpts=(PTS-STARTPTS)/{speed:.6f},fps=30:start_time=0,trim=end_frame={max(1, math.ceil(length * 30))},{media.normalize_filter(info)},scale={w}:{h}:flags=lanczos,setsar=1"
     with media.workspace() as folder:
         media.run(["-i", info["path"], "-map", "0:v:0", "-an", "-sn", "-dn", "-vf", chain, "-r", "30"]
                   + media.h264(17, keyframes=30) + ["out.mp4"], cwd=folder, total=length, label="速くした動画")
