@@ -143,6 +143,14 @@ class ShortRecording(FlowCase):
         self.assertIn("0:00 頭と全体を並べる", text)
         self.assertIn("0:06 全体", text)
         self.assertIn("0:01 まずは頭から描きます", text)
+        # 1つの場面だけを変えても、ほかの場面は変わらない。同じ見せ方が続く行は省く
+        views = lambda: [l.raw.strip() for l in instructions.parse((work / "instructions.txt").read_text(encoding="utf-8")).views if l.text]
+        run("layout", work, "A")
+        self.assertEqual(views(), ["0:00 全体"])
+        run("layout", work, "--set", "1=頭に寄る")
+        self.assertEqual(views(), ["0:00 頭に寄る", "0:06 全体"])
+        run("layout", work, "C", "--set", "2=全体")
+        self.assertEqual(views(), ["0:00 頭と全体を並べる", "0:06 全体"])
         run("make", work)
         self.assertTrue((work / "final-1.mp4").exists() and (work / "final-2.mp4").exists(), "前の完成動画を上書きしない")
         rows = Frame(work / "final-2.mp4", 2.0).rows_with_caption()

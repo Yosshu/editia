@@ -237,7 +237,7 @@ class Warnings(unittest.TestCase):
         self.assertEqual(kinds(compile_text(views="0:00 しっぽに寄る")), ["place"])
         self.assertEqual(kinds(compile_text(views="0:00 ぐるぐるまわす")), ["view"])
         self.assertEqual(kinds(compile_text(views="5:00 全体")), ["view"])
-        for word, mode in (("全体", "A"), ("A", "A"), ("頭に寄る", "B"), ("頭を大きく", "B"), ("頭と全体を並べる", "C"), ("並べる", "C"), ("C", "C")):
+        for word, mode in (("全体", "A"), ("A", "A"), ("頭に寄る", "B"), ("頭を大きく", "B"), ("頭と全体を並べる", "C"), ("並べる", "C"), ("拡大と全体を並べる", "C"), ("C", "C")):
             result = compile_text(views=f"0:00 {word}")
             self.assertEqual((kinds(result), result.plan["shots"][0]["mode"]), ([], mode), word)
 

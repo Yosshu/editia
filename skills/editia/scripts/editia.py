@@ -370,15 +370,29 @@ def _read_scenes(path: str, total: float) -> dict:
     return {"scenes": scenes, "places": places, "caption_position": position, "recommend": recommend}
 
 
-def view_lines(scenes: list, mode: str) -> list:
+def _view_text(work: Work, scene: dict, mode: str) -> str:
+    """場面と A、B、C から、【見せ方】に書く言葉を決める。"""
+    info = work.material
+    same = (info["width"] >= info["height"]) == (work.shape["orientation"] == "landscape")
+    if mode == "A" or (mode == "C" and not scene["place"] and same):
+        # 絵の全体を使って描く場面は、並べても同じ絵が2つになるだけなので、全体を映す
+        return "全体"
+    return view.write(mode, scene["place"])
+
+
+def _merge_views(lines: list) -> list:
+    """[(時刻, 終わり, 言葉)] から、前と同じ見せ方が続くだけの行を省く。"""
     out = []
-    for scene in scenes:
-        text = view.write(mode, scene["place"]) if mode != "A" else "全体"
-        line = f"{fmt_time(scene['start'], True)} {text}"
-        if out and out[-1].split(" ", 1)[1] == text:
+    for start, end, text in sorted(lines, key=lambda l: l[0]):
+        if out and out[-1][1] is None and end is None and out[-1][2] == text:
             continue
-        out.append(line)
+        out.append((start, end, text))
     return out
+
+
+def view_lines(work: Work, scenes: list, mode: str) -> list:
+    merged = _merge_views([(s["start"], None, _view_text(work, s, mode)) for s in scenes])
+    return [instructions.write_line(*line) for line in merged]
 
 
 def cmd_draft(args) -> int:
@@ -389,7 +403,7 @@ def cmd_draft(args) -> int:
     work.state.update(found)
     font = fonts.find_font()
     sound = None if not work.recording["audio"] else "fast" if shape.get("material") else "mute"
-    text = instructions.template(str(work.folder), found["scenes"], view_lines(found["scenes"], found["recommend"]), sound)
+    text = instructions.template(str(work.folder), found["scenes"], view_lines(work, found["scenes"], found["recommend"]), sound)
     target = work.instructions
     if target.exists():
         # 使う人が字幕を書いているかもしれないので、ひな形で上書きしない
@@ -403,7 +417,7 @@ def cmd_draft(args) -> int:
         else:
             memo = [instructions.write_line(s["start"], s["end"], s["memo"]) for s in found["scenes"]]
             old = instructions.replace_section(old, "memo", memo)
-            old = instructions.replace_section(old, "views", view_lines(found["scenes"], found["recommend"]))
+            old = instructions.replace_section(old, "views", view_lines(work, found["scenes"], found["recommend"]))
             write_atomic(target, _encode(old, encoding))
             print("指示ファイルには字幕が書いてあるので、【場面メモ】と【見せ方】だけを直しました。字幕などは、そのまま残してあります。")
     else:
@@ -464,11 +478,14 @@ def cmd_layout(args) -> int:
         raise EditiaError("まだラフ案がありません。先に draft を動かしてください。")
     text, encoding = read_text(work.instructions)
     if args.mode:
-        lines = view_lines(scenes, args.mode)
-        full = [f"{fmt_time(s['start'], True)} {view.write(args.mode, s['place']) if args.mode != 'A' else '全体'}" for s in scenes]
+        lines = [(s["start"], None, _view_text(work, s, args.mode)) for s in scenes]
     else:
-        current = [l for l in instructions.parse(text).views if l.start is not None and l.text]
-        lines = full = [instructions.write_line(l.start, l.end, l.text) for l in current]
+        lines = [(l.start, l.end, l.text) for l in instructions.parse(text).views if l.start is not None and l.text]
+        # 省いてある場面にも行を足しておく。1つの場面だけを変えたとき、次の場面まで変わらないようにするため
+        for scene in scenes:
+            before = [l for l in lines if l[0] <= scene["start"] + 0.05]
+            if before and abs(before[-1][0] - scene["start"]) > 0.05 and before[-1][1] is None:
+                lines = sorted([*lines, (scene["start"], None, before[-1][2])], key=lambda l: l[0])
     for change in args.set or []:
         number, _, value = change.partition("=")
         if not number.isdigit() or not value or not 1 <= int(number) <= len(scenes):
@@ -477,10 +494,8 @@ def cmd_layout(args) -> int:
         value = value.strip()
         if value.upper() in ("A", "B", "C"):
             value = "全体" if value.upper() == "A" else view.write(value.upper(), scene["place"])
-        start = fmt_time(scene["start"], True)
-        lines = [l for l in full if l.split(" ", 1)[0].split("-")[0] != start] + [f"{start} {value}"]
-        lines.sort(key=lambda l: parse_time(l.split(" ", 1)[0].split("-")[0]))
-        full = lines
+        lines = [l for l in lines if abs(l[0] - scene["start"]) > 0.05] + [(scene["start"], None, value)]
+    lines = [instructions.write_line(*line) for line in _merge_views(lines)]
     if args.captions:
         work.state["caption_position"] = args.captions
     updated = instructions.replace_section(text, "views", lines)

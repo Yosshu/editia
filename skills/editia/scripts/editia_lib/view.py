@@ -124,7 +124,7 @@ def write(mode: str, place: str | None) -> str:
     if mode == "B" and place:
         return f"{place}に寄る"
     if mode == "C":
-        return f"{place}と全体を並べる" if place else "並べる"
+        return f"{place or '拡大'}と全体を並べる"
     return "全体"
 
 

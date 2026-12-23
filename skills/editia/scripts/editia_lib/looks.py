@@ -226,7 +226,7 @@ def layouts_image(state: dict, info: dict, target: Path, font: Font) -> Path:
                             state.get("caption_position", "bottom"))["scale"]
 
     shown = max(placed, key=lambda s: (round(zoomed(s), 2), s["start"])) if placed else scenes[-1]
-    at = begin + min(shape["content"] - 0.1, shown["start"] + (shown["end"] - shown["start"]) * 0.85)
+    at = begin + min(shape["content"] - 0.1, shown["start"] + max((shown["end"] - shown["start"]) * 0.85, shown["end"] - shown["start"] - 0.6))
     sample_w = (width - pad * 4) // 3
     sample_w, sample_h = render.cell_size(canvas_w, canvas_h, sample_w, 760)
     gap = (width - sample_w * 3) // 4
