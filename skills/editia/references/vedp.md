@@ -69,7 +69,7 @@
 
 ### 最後
 
-最後の2.5秒は、どの見せ方でも A にする。その1.5秒前から動かし始める。並べていた背景の図形と全体図は、動き始めてから0.4秒で消す(`length` をそこまでにして、`"fadeOut": 0.4`)。途中で C から A や B に変えるときも同じ。その変わり目と同時に出る字幕は、全体図に重ならないように、0.4秒遅らせて出す。
+最後の2.5秒は、どの見せ方でも A にする。その1.5秒前から動かし始める。並べていた背景の図形と全体図は、動き始める時刻に消え終わるようにする(`length` をそこまでにして、`"fadeOut": 0.4`)。途中で C から A や B に変えるときも同じ。
 
 描き終わった所で録画が終わり、見せる時間が足りないときは、止まった絵を2.5秒足す。同じ動画をもう1つ、録画と同じ `layer` の、すぐ後ろに置き、`offset` を録画の長さ − 0.03(秒)、`speed` を `1`、`mute` を `true`、`x`、`y`、`scale` を A の値にする。全体へ動かすのは、もとの録画の最後の1.5秒で済ませる。
 
@@ -125,9 +125,9 @@
      "scale": {"keys": [{"t": 0, "v": 112.96}, {"t": 420, "v": 112.96, "ease": "easeInOutSine"}, {"t": 465, "v": 75}]},
      "mute": true},
    "effects": []},
-  {"id": "ob_editia_002", "type": "shape", "layer": 3, "start": 0, "length": 432,
+  {"id": "ob_editia_002", "type": "shape", "layer": 3, "start": 0, "length": 420,
    "params": {"shape": "rectangle", "width": 700, "height": 1080, "color": "#000000", "x": 610, "fadeOut": 0.4}, "effects": []},
-  {"id": "ob_editia_003", "type": "video", "layer": 4, "start": 0, "length": 432, "assetId": "as_1",
+  {"id": "ob_editia_003", "type": "video", "layer": 4, "start": 0, "length": 420, "assetId": "as_1",
    "params": {"x": 610, "scale": 57.41, "mute": true, "fadeOut": 0.4}, "effects": []},
   {"id": "ob_editia_004", "type": "text", "layer": 5, "start": 0, "length": 75,
    "params": {"text": "まずは頭から描きます", "size": 60, "bold": true, "color": "#ffffff", "outlineWidth": 6,

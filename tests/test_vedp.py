@@ -113,6 +113,18 @@ class Add(VedpCase):
         self.assertEqual(beside["params"]["x"], -350)
         self.assertEqual(whole["params"].get("x", 0), 0)
 
+    def test_caption_at_the_change_is_centered(self):
+        """並べる見せ方が終わるのと同時に出る字幕は、真ん中に出て、全体図と重ならない。"""
+        for orientation in ("landscape", "portrait"):
+            made = self.project(captions="0:05 頭を|描きます\n0:30 空を|塗ります", views="0:00 頭と全体を並べる\n0:30 全体", orientation=orientation)
+            first, second = [c for c in self.plan["captions"]]
+            panel = self.plan["panels"][0]
+            self.assertLessEqual(panel["to"], second["from"])
+            texts = [o for o in vedp.root_scene(made)["objects"] if o["type"] == "text"]
+            self.assertEqual(texts[1]["params"].get("x", 0), 0)
+            overview = next(o for o in vedp.root_scene(made)["objects"] if o["layer"] == vedp.OVERVIEW)
+            self.assertLessEqual(overview["start"] + overview["length"], texts[1]["start"])
+
     def test_empty_project(self):
         project = self.project(captions="")
         self.assertEqual([o for o in vedp.root_scene(project)["objects"] if o["type"] == "text"], [])

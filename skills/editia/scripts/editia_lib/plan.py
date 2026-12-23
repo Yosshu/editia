@@ -342,8 +342,8 @@ class Compiler:
                 panels.append({"from": shot["frame"], "to": until})
         for panel in panels:
             panel["fade_in"] = FADE if panel["from"] > 0 else 0
-            panel["fade_out"] = FADE if panel["to"] < self.length else 0
-            panel["to"] = min(self.length, panel["to"] + panel["fade_out"])
+            # 見せ方が変わる時刻までに消し終える。同時に出る字幕を、真ん中に置けるようにするため
+            panel["fade_out"] = min(FADE, (panel["to"] - panel["from"]) // 3) if panel["to"] < self.length else 0
         plan["first_view"] = shots[0]["view"]
         plan["moves"] = moves
         plan["panels"] = panels

@@ -153,6 +153,8 @@ class ShortRecording(FlowCase):
         self.assertEqual(views(), ["0:00 頭と全体を並べる", "0:06 全体"])
         run("make", work)
         self.assertTrue((work / "final-1.mp4").exists() and (work / "final-2.mp4").exists(), "前の完成動画を上書きしない")
+        kept = [(work / "old" / f"instructions-final-{n}.txt").read_text(encoding="utf-8") for n in (1, 2)]
+        self.assertNotEqual(kept[0], kept[1], "完成動画ごとに、作ったときの指示を残す")
         rows = Frame(work / "final-2.mp4", 2.0).rows_with_caption()
         self.assertTrue(rows and min(rows) > cap_panel_bottom(1080, 1440), "並べている間の字幕は、全体図の下に出る")
         rows = Frame(work / "final-2.mp4", 8.2).rows_with_caption()

@@ -710,6 +710,10 @@ def cmd_make(args) -> int:
     if abs(made["duration"] - wanted) > 0.2 or [made["width"], made["height"]] != plan["canvas"] or made["audio"] != loud:
         target.unlink()
         raise EditiaError(f"書き出した動画が、決めた内容と違います({made['duration']}秒、{made['width']}x{made['height']}、音{'あり' if made['audio'] else 'なし'})。")
+    # この動画を作ったときの指示を残す。指示ファイルをAIや使う人がじかに直しても、前の形に戻れる
+    kept = work.path("old") / f"instructions-{target.stem}.txt"
+    kept.parent.mkdir(exist_ok=True)
+    write_atomic(kept, work.instructions.read_bytes())
     work.state.setdefault("outputs", []).append(target.name)
     work.save()
     sheets = looks.review_sheets(target, plan, work.checks, f"review-{target.stem.split('-')[-1]}", font)

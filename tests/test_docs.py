@@ -85,7 +85,7 @@ class Numbers(unittest.TestCase):
         self.has("vedp.md", f"{RULES['view']['move_seconds']}秒かけて動かす")
         self.has("vedp.md", f"A の{RULES['view']['max_zoom']}倍と `{RULES['view']['max_enlarge'] * 100:.0f}` を超えない")
         side = RULES["side_by_side"]
-        self.has("vedp.md", f"から{side['fade_seconds']}秒で消す")
+        self.has("vedp.md", f"\"fadeOut\": {side['fade_seconds']}`)。途中で")
         (lw, lh), (pw, ph) = side["landscape"]["overview_max"], side["portrait"]["overview_max"]
         self.has("vedp.md", f"| {lw}÷w と {lh}÷h の小さいほう | {pw}÷w と {ph}÷h の小さいほう |")
         self.has("vedp.md", f"w×k + {side['margin'] * 2}、高さ 1080")
