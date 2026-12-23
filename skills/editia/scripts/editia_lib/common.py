@@ -178,6 +178,13 @@ class Work:
         return self.folder / name
 
     @property
+    def checks(self) -> Path:
+        """AIが見るための画像を置く所。使う人に渡すファイルと混ざらないように分ける。"""
+        folder = self.folder / "checks"
+        folder.mkdir(exist_ok=True)
+        return folder
+
+    @property
     def instructions(self) -> Path:
         return self.folder / INSTRUCTIONS_FILE
 
@@ -193,7 +200,7 @@ class Work:
     def shape(self) -> dict:
         shape = self.state.get("shape")
         if not shape:
-            raise EditiaError("まだ長さと形が決まっていません。先に shape を動かしてください。")
+            raise EditiaError("まだ長さと、縦か横かが決まっていません。先に shape を動かしてください。")
         return shape
 
     @property

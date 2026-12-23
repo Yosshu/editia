@@ -105,13 +105,18 @@ class Examples(unittest.TestCase):
         return [json.loads(b) for b in re.findall(r"```json\n(.*?)```", DOCS[name], re.S)]
 
     def test_vedp_examples(self):
-        caption, objects = self.blocks("vedp.md")
+        still, caption, objects = self.blocks("vedp.md")
         self.assertEqual({k: caption["params"][k] for k in ("size", "outlineWidth", "color", "outlineColor", "lineHeight")},
                          {k: vedp.caption_params("", 60, 6, 0, 0)[k] for k in ("size", "outlineWidth", "color", "outlineColor", "lineHeight")})
         project = {"format": "vedproj", "formatVersion": 1, "generator": {}, "createdAt": "", "updatedAt": "",
                    "settings": {"width": 1920, "height": 1080, "fps": {"num": 30, "den": 1}, "backgroundColor": "#000000"},
                    "assets": [{"id": "as_1", "kind": "video", "name": "a.mp4", "mimeType": "video/mp4", "size": 1, "lastModified": 1, "fingerprint": "x"}],
                    "rootSceneId": "s", "scenes": [{"id": "s", "layers": [], "objects": objects}]}
+        self.assertEqual(vedp.check(project), [])
+        # 止まった絵は、例の録画のすぐ後ろに、重ならずに置ける
+        self.assertEqual(still["start"], objects[0]["start"] + objects[0]["length"])
+        self.assertEqual(still["params"]["scale"], objects[0]["params"]["scale"]["keys"][-1]["v"])
+        project["scenes"][0]["objects"] = [*objects, still]
         self.assertEqual(vedp.check(project), [])
         # 例の数字が、スクリプトの計算と同じ
         side = cap.side_layout("landscape", 1080, 1440)
@@ -121,6 +126,14 @@ class Examples(unittest.TestCase):
         self.assertEqual(objects[2]["params"]["scale"], round(side["overview_scale"] * 100, 2))
         self.assertEqual(objects[0]["params"]["x"]["keys"][0]["v"], -width / 2)
         self.assertAlmostEqual(objects[0]["params"]["scale"]["keys"][0]["v"], (1920 - width) / 1080 * 100, places=1)
+
+    def test_zoom_example(self):
+        # 1080×1440 を 1080×1920 に置き、1.6倍に寄る例
+        self.assertIn("`x` が ±324、`y` が ±192 まで", DOCS["vedp.md"])
+        self.assertEqual(((1080 * 1.6 - 1080) / 2, (1440 * 1.6 - 1920) / 2), (324, 192))
+        rule = RULES["caption"]
+        frames = 30 / rule["mora_per_second"], 30 * rule["extra_seconds"], 30 * rule["min_seconds"]
+        self.assertIn(f"音数 × {frames[0]:g} + {frames[1]:g}(最短{frames[2]:g})", DOCS["vedp.md"])
 
     def test_scenes_and_words_examples(self):
         import tempfile

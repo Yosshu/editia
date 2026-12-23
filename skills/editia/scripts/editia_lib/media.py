@@ -271,6 +271,7 @@ def probe(path: Path) -> dict:
         "matrix": video.get("color_space", ""),
         "hdr": video.get("color_transfer") in ("smpte2084", "arib-std-b67"),
         "audio": bool(audio),
+        "channels": int(_number(audio.get("channels"), 2)) if audio else 0,
     }
 
 
@@ -309,9 +310,10 @@ def normalize_filter(info: dict) -> str:
     """どの録画も、同じ色と、ゆがみのない画素にそろえるための指定。"""
     parts = []
     if info.get("hdr") and _has_filter("zscale") and _has_filter("tonemap"):
+        # HDR の「ふつうの白」は 203nit。そこまではそのままの明るさにし、それより明るい所だけを縮める
         parts.append(
-            "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,"
-            "tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv"
+            "zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,"
+            "tonemap=tonemap=mobius:param=0.9:desat=0:peak=5,zscale=t=bt709:m=bt709:r=tv"
         )
     # 色の決まりが書かれていない動画は、ブラウザと同じ見方(大きければ bt709)で読む
     known = info.get("matrix") not in ("", None, "unknown", "reserved")
@@ -319,6 +321,12 @@ def normalize_filter(info: dict) -> str:
     parts.append(f"scale={info['width']}:{info['height']}{given}:out_color_matrix=bt709:out_range=tv")
     parts.append("setsar=1,format=yuv420p")
     return ",".join(parts)
+
+
+def to_stereo(channels: int) -> str:
+    """2つのスピーカー用にそろえる指定。1つの音は、小さくせずに両方へ出す(video-editor と同じ)。"""
+    spread = "pan=stereo|c0=c0|c1=c0," if channels == 1 else ""
+    return spread + "aformat=sample_fmts=fltp:channel_layouts=stereo"
 
 
 # 動画の色(bt709)を、画像の色(RGB)に正しく変える指定

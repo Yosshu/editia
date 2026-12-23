@@ -176,7 +176,7 @@ def _segment_inputs(plan: dict, with_audio: bool) -> tuple:
         if with_audio:
             whole = count / fps
             graph.append(
-                f"[{index}:a:0]aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,"
+                f"[{index}:a:0]aresample=48000:async=1:first_pts=0,{media.to_stereo(source.get('channels', 2))},"
                 f"atrim=start={lead:.4f}:end={lead + length:.4f},asetpts=PTS-STARTPTS,"
                 f"afade=t=in:d=0.01,afade=t=out:st={max(0, length - 0.01):.4f}:d=0.01,"
                 f"apad=whole_len={round(whole * 48000)},atrim=end={whole:.4f}[a{index}]")
@@ -219,7 +219,7 @@ def render_final(plan: dict, font: Font, target: Path) -> Path:
             index = len(plan["segments"])
             fade = song["fade_out"]
             graph.append(
-                f"[{index}:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
+                f"[{index}:a:0]aresample=48000,{media.to_stereo(song['channels'])},"
                 f"atrim=end={length:.4f},asetpts=PTS-STARTPTS,volume={song['volume'] / 100:g},"
                 f"afade=t=out:st={length - fade:.4f}:d={fade:.4f}[song]")
             tracks.append("[song]")

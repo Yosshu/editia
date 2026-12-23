@@ -95,9 +95,9 @@ def cmd_start(args) -> int:
     work.save()
     print(f"作品フォルダ: {folder}")
     _print_recording(info)
-    sheet = _overview_sheet(info, folder / "look-recording.jpg")
+    sheet = _overview_sheet(info, work.checks / "look-recording.jpg")
     print(f"\n全体の流れの画像(時刻は録画の時刻): {sheet}")
-    print("次は、この画像を見てから、長さと形をまとめて聞く。決まったら shape を動かす。")
+    print("次は、この画像を見てから、長さと、縦か横かをまとめて聞く。決まったら shape を動かす。")
     return 0
 
 
@@ -156,7 +156,7 @@ def cmd_look(args) -> int:
     box = _box(args.box) if args.box else None
     if args.at is not None:
         at = parse_time(args.at)
-        target = next_free(work.folder, "look", ".jpg")
+        target = next_free(work.checks, "look", ".jpg")
         looks.grid_frame(info, offset + min(at, length), target, font, box, offset)
         print(f"{target}\n時刻は{base}の時刻。線の数字は、左端と上端からの位置(%)。")
         return 0
@@ -166,14 +166,14 @@ def cmd_look(args) -> int:
         raise EditiaError("終わりの時刻が、始まりより前です。")
     if args.ends:
         # 切ってよいかを確かめてもらうための、最初と最後の2コマ
-        target = next_free(work.folder, "cut", ".jpg")
+        target = next_free(work.checks, "cut", ".jpg")
         looks.contact_sheet(info, [offset + begin, offset + finish - 0.05], target, font, offset=offset, cell=620, columns=2,
                             notes=["ここから", "ここまで"])
         print(f"{target}\n時刻は{base}の時刻。使う人に見せて、この間を切ってよいかを確かめる。")
         return 0
     count = max(1, min(48, args.count))
     times = [offset + begin + (finish - begin) * (i + 0.5) / count for i in range(count)]
-    target = next_free(work.folder, "look", ".jpg")
+    target = next_free(work.checks, "look", ".jpg")
     looks.contact_sheet(info, times, target, font, offset=offset)
     print(f"{target}\n時刻は{base}の時刻。")
     return 0
@@ -260,7 +260,7 @@ def cmd_shape(args) -> int:
         if recording["audio"]:
             print("速くしたので、録画の元の音は使えない。")
     if shape["hold"]:
-        print(f"最後に、完成した絵を約{shape['hold']:g}秒止めて見せる(長さに含めてある)。")
+        print(f"描き終わってすぐ終わる録画なので、完成した絵を最後に約{shape['hold']:g}秒止めて見せる(長さに含めてある)。")
     _warn_orientation(recording, orientation)
     if changed and work.instructions.exists():
         if moved:
@@ -300,10 +300,10 @@ def cmd_analyze(args) -> int:
     found[-1]["end"] = shape["total"]
     font = fonts.find_font()
     times = [shape["start"] + min(shape["content"] - 0.05, s["start"] + (s["end"] - s["start"]) * 0.8) for s in found]
-    target = next_free(work.folder, "activity", ".jpg")
+    target = next_free(work.checks, "activity", ".jpg")
     looks.contact_sheet(info, times, target, font, offset=shape["start"], boxes=[s["box"] for s in found],
                         notes=[str(i) for i in range(1, len(found) + 1)], cell=520)
-    detail = next_free(work.folder, "look", ".jpg")
+    detail = next_free(work.checks, "look", ".jpg")
     count = 24
     looks.contact_sheet(info, [shape["start"] + shape["content"] * (i + 0.5) / count for i in range(count)], detail, font,
                         offset=shape["start"])
@@ -420,8 +420,18 @@ def cmd_draft(args) -> int:
     print(f"  見せ方の画像: {work.path(LAYOUTS)}")
     print(f"  確認用の動画: {work.path(PREVIEW)}({fmt_time(shape['total'], True)})")
     print(f"  指示ファイル: {target}")
+    for name in dict.fromkeys(s["place"] for s in found["scenes"] if s["place"] and s["box"]):
+        _warn_small_gain(work, name, next(s["box"] for s in found["scenes"] if s["place"] == name))
     print("渡す前に、見せ方の画像を自分の目で見て、枠と見本が絵に合っているかを確かめる。")
     return 0
+
+
+def _warn_small_gain(work: Work, name: str, box: list) -> None:
+    info = work.material
+    gain = view.gain(box, work.shape["orientation"], info["width"], info["height"], work.state.get("caption_position", "bottom"))
+    if gain < RULES["view"]["weak_zoom"]:
+        print(f"注意: 「{name}」に寄っても、全体を映すときの約{gain:.1f}倍で、ほとんど変わらない。枠が広ければ狭くし"
+              "(余白は自動で付く)、それでも変わらなければ、その場面は全体にする。")
 
 
 def _preview_plan(shape: dict, info: dict) -> dict:
@@ -499,6 +509,8 @@ def cmd_place(args) -> int:
             scene["box"] = _box(args.box)
     work.save()
     print(f"「{name}」の場所を決めました: {args.box}")
+    if work.state.get("shape"):
+        _warn_small_gain(work, name, _box(args.box))
     return 0
 
 
@@ -680,7 +692,7 @@ def cmd_make(args) -> int:
         raise EditiaError(f"書き出した動画が、決めた内容と違います({made['duration']}秒、{made['width']}x{made['height']}、音{'あり' if made['audio'] else 'なし'})。")
     work.state.setdefault("outputs", []).append(target.name)
     work.save()
-    sheets = looks.review_sheets(target, plan, work.folder, f"review-{target.stem.split('-')[-1]}", font)
+    sheets = looks.review_sheets(target, plan, work.checks, f"review-{target.stem.split('-')[-1]}", font)
     print(f"完成動画: {target}({fmt_time(wanted, True)}、{'x'.join(map(str, plan['canvas']))}、"
           f"元の音{'あり' if plan['sound']['original'] else 'なし'}、BGM{'あり' if plan['sound']['bgm'] else 'なし'})")
     _print_captions(plan)
@@ -811,7 +823,7 @@ def _print_status(work: Work) -> int:
     print(f"録画: {recording['path']}{'' if exists else '(見つからない。使う人に場所を聞いて relink を動かす)'}")
     shape = state.get("shape")
     if not shape:
-        print("次にすること: 長さと形を聞いて、shape を動かす。")
+        print("次にすること: 長さと、縦か横かを聞いて、shape を動かす。")
         return 0
     print(f"形: {ORIENTATION_NAME[shape['orientation']]}、{'そのままの速さ' if shape['speed'] == 1 else fmt_speed(shape['speed'])}、約{fmt_length(shape['total'])}")
     if state.get("edited"):
@@ -933,6 +945,10 @@ def main(argv: list = None) -> int:
     except EditiaError as error:
         print(f"できませんでした: {error}", file=sys.stderr)
         return 1
+    except BrokenPipeError:
+        # 「| head」などで、出力の途中で閉じられたとき
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 0
     except KeyboardInterrupt:
         print("途中で止めました。", file=sys.stderr)
         return 130

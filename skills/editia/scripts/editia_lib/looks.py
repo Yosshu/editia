@@ -230,7 +230,8 @@ def layouts_image(state: dict, info: dict, target: Path, font: Font) -> Path:
     sample_w = (width - pad * 4) // 3
     sample_w, sample_h = render.cell_size(canvas_w, canvas_h, sample_w, 760)
     gap = (width - sample_w * 3) // 4
-    columns = min(len(scenes), 5 if info["width"] <= info["height"] else 4)
+    most = 5 if info["width"] <= info["height"] else 4
+    columns = render.rows_needed(len(scenes), render.rows_needed(len(scenes), most))  # 7個なら、5+2ではなく4+3に並べる
     cell_w = (width - pad * 2 - 20 * (columns - 1)) // columns
     cell_w, cell_h = render.cell_size(info["width"], info["height"], cell_w, 380)
     step = (width - pad * 2) // columns
@@ -302,6 +303,12 @@ def review_sheets(video: Path, plan: dict, folder: Path, stem: str, font: Font) 
         mark(part["at"] - 1, "カット前")
         mark(part["at"], "カット後")
     mark(plan["total"] - 1, "最後")
+    # 何も起きない長い間も、見落とさないように抜き出す
+    widest = max(5 * plan["fps"], plan["total"] / 24)
+    for before, after in zip(sorted(marks), sorted(marks)[1:]):
+        pieces = math.ceil((after - before) / widest)
+        for step in range(1, pieces):
+            mark(before + (after - before) * step / pieces, "途中")
     ordered = sorted(marks)
     out = []
     for start in range(0, len(ordered), 12):

@@ -87,11 +87,20 @@ def compute(mode: str, box: list | None, orientation: str, width: int, height: i
         scale = min(max(scale, lowest), highest)
         if scale >= min(highest, fit * VIEW["worth_zoom"]):
             break
+    # 絵の外の余白が、画面の端に細く残るくらいなら、余白がなくなるまで大きくする
+    cover = max((area[2] - area[0]) / width, (area[3] - area[1]) / height)
+    if fit * 1.05 < scale < cover <= highest and box_w * cover <= area[2] - area[0] and box_h * cover <= area[3] - area[1]:
+        scale = cover
     return {
         "x": _along(width, (left + right) / 200 * width, scale, (focus[0], focus[2]), (area[0], area[2]), canvas_w / 2),
         "y": _along(height, (top + bottom) / 200 * height, scale, (focus[1], focus[3]), (area[1], area[3]), canvas_h / 2),
         "scale": scale,
     }
+
+
+def gain(box: list, orientation: str, width: int, height: int, position: str) -> float:
+    """その場所に寄ると、全体を映すときの何倍に見えるか。"""
+    return compute("B", box, orientation, width, height, position)["scale"] / fit_scale(orientation, width, height)
 
 
 def visible_box(mode: str, view: dict, orientation: str, width: int, height: int) -> list:
