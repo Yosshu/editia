@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import math
-import shutil
 from pathlib import Path
 
 from . import media
@@ -23,17 +22,16 @@ def _hex(color: str) -> str:
 class TextPen:
     """drawtext の指定を作る。文章はファイルに置き、指定の中には短い名前だけを書く。"""
 
-    def __init__(self, folder: Path, font: Font):
-        self.folder, self.font, self.count = folder, font, 0
-        self.fontfile = "font" + font.path.suffix.lower()
-        if not (folder / self.fontfile).exists():
-            shutil.copyfile(font.path, folder / self.fontfile)
+    def __init__(self, folder: Path, font: Font, tag: str = ""):
+        """1つの folder で2つ以上のフォントを使うときは、tag を変える。"""
+        self.folder, self.font, self.tag, self.count = folder, font, tag, 0
+        self.fontfile = font.copy_to(folder, "font" + tag)
 
     def line(self, text: str, x: str, middle: float, size: float, color: str = "#ffffff",
              outline: float = 0, outline_color: str = "#000000", enable: str = "") -> str:
         """1行を描く。middle は行の真ん中の高さ。"""
         self.count += 1
-        name = f"t{self.count:04d}.txt"
+        name = f"t{self.tag}{self.count:04d}.txt"
         (self.folder / name).write_text(text, encoding="utf-8")
         baseline = middle + self.font.middle_to_baseline * size
         if media.drawtext_has_baseline():
@@ -45,7 +43,7 @@ class TextPen:
         if enable:
             common += f":enable='{enable}'"
         # 太字のないフォントは、同じ色のふちを細く足して太くする
-        extra = 0 if self.font.bold else max(1, round(size / 30))
+        extra = 0 if self.font.bold else max(1, round(size * self.font.thicken))
         parts = []
         if outline or extra:
             if outline:

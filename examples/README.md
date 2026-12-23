@@ -4,6 +4,6 @@
 
 | ファイル | 内容 |
 |---|---|
-| [bear/layouts.png](bear/layouts.png) | ラフ案で渡す、見せ方の画像 |
+| [bear/layouts.png](bear/layouts.png) | ラフ案で渡す、見せ方と字幕の文字の画像 |
 | [bear/instructions.txt](bear/instructions.txt) | 字幕を書き終えた指示ファイル(作品の場所の行は消してある) |
 | [bear/frames.png](bear/frames.png) | 完成動画の4コマ(0:02、0:20、0:43、0:57) |

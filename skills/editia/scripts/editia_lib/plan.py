@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import captions as cap
-from . import media, view
+from . import fonts, media, view
 from .common import FPS, RULES, EditiaError, fmt_time, nfkc
 from .instructions import Parsed, write_line
 
@@ -51,6 +51,8 @@ class Result:
     notes: list = field(default_factory=list)
     # AIが captions.json に書く必要があるもの [(文章, 理由)]
     todo: list = field(default_factory=list)
+    # 字幕に使うフォント
+    font: object = None
 
 
 def frames(seconds: float) -> int:
@@ -109,6 +111,7 @@ class Compiler:
         self._check_words()
         if self.result.todo:
             return self.result
+        self._read_font()
         self._read_cuts()
         self._read_strays()
         self._read_memo()
@@ -128,6 +131,33 @@ class Compiler:
         self.result.issues.sort(key=lambda i: i.no)
         self.result.plan = plan
         return self.result
+
+    def _read_font(self) -> None:
+        """【字幕のフォント】を読む。書かれていなければ、渡されたもの(ゴシック体)のまま。"""
+        self.result.font = self.font
+        lines = [l for l in self.parsed.font if l.text]
+        if not lines:
+            return
+        line = lines[-1]
+        name = line.text.strip("\"'「」 ")
+        style = fonts.style_of(name)
+        if style == fonts.GOTHIC:
+            return
+        found = fonts.choose(name, [self.folder, Path(self.state["recording"]["path"]).parent])
+        if found:
+            self.font = self.result.font = found
+            if not style:
+                self.note(f"字幕のフォントは「{found.family}」を使います。")
+            return
+        options = [Option(f"{s}にする{'(おすすめ)' if s == fonts.GOTHIC else ''}", edit={line.no: [s]})
+                   for s in fonts.available_styles()]
+        if style:
+            message = f"【字幕のフォント】の「{name}」に使えるフォントが、このパソコンにありません。"
+        else:
+            message = f"【字幕のフォント】の「{name}」が見つからないか、日本語を描けないフォントです。"
+            options += [Option(f"「{near}」を使う", edit={line.no: [near]}) for near in fonts.similar(name)]
+        options.append(Option("使いたいフォントを、使う人に入れてもらう(フォントのファイルを、録画と同じ場所に置いてもらうのでもよい)"))
+        self.issue("font", line.raw, message, options, line.no)
 
     def _check_words(self) -> None:
         for item in self.items:

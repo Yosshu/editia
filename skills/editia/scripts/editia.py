@@ -53,6 +53,7 @@ def cmd_doctor(args) -> int:
     try:
         font = fonts.find_font()
         print(f"字幕のフォント: {font.family}{'' if font.bold else '(太字がないので、ふちを足して太くします)'}")
+        print(f"選べる字幕の文字: {'、'.join(fonts.available_styles())}")
     except EditiaError as error:
         ok = False
         print(error)
@@ -498,15 +499,24 @@ def cmd_layout(args) -> int:
     lines = [instructions.write_line(*line) for line in _merge_views(lines)]
     if args.captions:
         work.state["caption_position"] = args.captions
-    updated = instructions.replace_section(text, "views", lines)
+    # フォントだけを変えるときは、見せ方の行に触らない
+    views = args.mode or args.set or not args.font
+    updated = instructions.replace_section(text, "views", lines) if views else text
+    if args.font:
+        updated = instructions.replace_section(updated, "font", [args.font.strip()])
     if updated != text:
         backup(work.instructions)
         write_atomic(work.instructions, _encode(updated, encoding))
     if args.mode:
         work.state["recommend"] = args.mode
     work.save()
-    print("指示ファイルの【見せ方】を直しました。ほかの行は変えていません。")
-    print("\n".join("  " + l for l in lines))
+    if views:
+        print("指示ファイルの【見せ方】を直しました。ほかの行は変えていません。")
+        print("\n".join("  " + l for l in lines))
+    if args.font:
+        print(f"指示ファイルの【字幕のフォント】を「{args.font.strip()}」にしました。")
+        if not fonts.choose(args.font, [work.folder, Path(work.recording["path"]).parent]):
+            print("注意: このフォントは、このパソコンに見つかりません。check に出る案を伝える。")
     if args.captions:
         print(f"字幕の位置: {'上' if args.captions == 'top' else '下'}の中央")
     return 0
@@ -701,7 +711,7 @@ def cmd_make(args) -> int:
     result, code = _ready_plan(work)
     if not result:
         return code
-    plan, font = result.plan, fonts.find_font()
+    plan, font = result.plan, result.font
     target = next_free(work.folder, "final", ".mp4")
     render.render_final(plan, font, target)
     made = media.probe(target)
@@ -716,7 +726,7 @@ def cmd_make(args) -> int:
     write_atomic(kept, work.instructions.read_bytes())
     work.state.setdefault("outputs", []).append(target.name)
     work.save()
-    sheets = looks.review_sheets(target, plan, work.checks, f"review-{target.stem.split('-')[-1]}", font)
+    sheets = looks.review_sheets(target, plan, work.checks, f"review-{target.stem.split('-')[-1]}", fonts.find_font())
     print(f"完成動画: {target}({fmt_time(wanted, True)}、{'x'.join(map(str, plan['canvas']))}、"
           f"元の音{'あり' if plan['sound']['original'] else 'なし'}、BGM{'あり' if plan['sound']['bgm'] else 'なし'})")
     _print_captions(plan)
@@ -736,7 +746,7 @@ def cmd_vedp(args) -> int:
     result, code = _ready_plan(work)
     if not result:
         return code
-    plan, font = result.plan, fonts.find_font()
+    plan, font = result.plan, result.font
     source = plan["source"]
     if args.convert or vedp.needs_copy(source):
         copy = work.folder / "browser-copy.mp4"
@@ -761,6 +771,8 @@ def cmd_vedp(args) -> int:
         paths["as_bgm"] = plan["sound"]["bgm"]["path"]
     for path in paths.values():
         print(f"  {path}")
+    if font.path.parent.resolve() in (work.folder.resolve(), Path(work.recording["path"]).parent.resolve()):
+        print(f"注意: 字幕のフォント({font.path.name})は、開くパソコンに入れておかないと、別の文字で出る。")
     if args.package:
         package = target.with_suffix(".vedz")
         vedp.write_package(project, paths, package)
@@ -943,6 +955,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("mode", nargs="?", choices=["A", "B", "C"], help="A 全体、B 寄る、C 並べる(省くと、--set の所だけ直す)")
     p.add_argument("--set", action="append", metavar="番号=見せ方", help="場面ごとの見せ方(例 2=全体、3=C、1=顔に寄る)")
     p.add_argument("--captions", choices=["bottom", "top"], help="字幕の位置")
+    p.add_argument("--font", metavar="文字", help="字幕の文字(ゴシック体、明朝体、丸ゴシック体、またはフォントの名前)")
     p = add("place", cmd_place, "場所の名前(「しっぽ」など)が、絵のどこかを決める")
     p.add_argument("work", help="作品フォルダ")
     p.add_argument("name", help="場所の名前")

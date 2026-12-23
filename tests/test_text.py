@@ -1,10 +1,13 @@
 """指示ファイルの読み方、字幕、警告、カットのずれ。動画は作らないので、すぐ終わる。"""
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 import helpers
 from helpers import compile_text, kinds, marked
 from editia_lib import captions as cap
-from editia_lib import instructions
+from editia_lib import fonts, instructions
 from editia_lib.common import FPS, RULES
 from editia_lib.vedp import _moving
 
@@ -350,6 +353,60 @@ class Views(unittest.TestCase):
                         value = made
                     wanted = direct(axis, frame) * (100 if axis == "scale" else 1)
                     self.assertAlmostEqual(value, wanted, delta=0.3, msg=f"{axis} {frame}")
+
+
+class CaptionFont(unittest.TestCase):
+    """字幕の文字を、3つの書体か、フォントの名前で選べる。"""
+
+    def pick(self, body, **changes):
+        return compile_text("0:01 頭を|描きます", extra=body, **changes)
+
+    def test_ways_to_say_a_style(self):
+        for text, style in {"ゴシック体": fonts.GOTHIC, "ゴシック": fonts.GOTHIC, "明朝体": fonts.MINCHO, "明朝体にして": fonts.MINCHO,
+                            "丸ゴシック体": fonts.ROUND, "「丸ゴシック」": fonts.ROUND, "まるもじ": fonts.ROUND,
+                            "BIZ UDゴシック": None, "ヒラギノ明朝 ProN": None}.items():
+            self.assertEqual(fonts.style_of(text), style, text)
+
+    def test_default_is_gothic(self):
+        # 前に作った、見出しのない指示ファイルも、そのまま使える
+        for body in ("", "\n【字幕のフォント】\n", "\n【字幕のフォント】\nゴシック体\n"):
+            result = self.pick(body)
+            self.assertEqual((kinds(result), result.font.path), ([], helpers.font().path))
+        made = instructions.parse(instructions.template("/tmp/a", helpers.SCENES, ["0:00 全体"], None))
+        self.assertEqual(([l.text for l in made.font], made.strays), (["ゴシック体"], []))
+
+    @unittest.skipUnless(fonts.find_style(fonts.MINCHO), "明朝体がない")
+    def test_mincho_by_style_and_by_name(self):
+        wanted = fonts.find_style(fonts.MINCHO)
+        for body in ("\n【字幕のフォント】\n明朝体\n", "\n【フォント】明朝\n", f"\n【字幕のフォント】\n{wanted.family}\n"):
+            result = self.pick(body)
+            self.assertEqual((kinds(result), result.font.family), ([], wanted.family), body)
+        self.assertIn("serif", fonts.browser_font_list(wanted).split(", "))
+
+    def test_unknown_font_is_asked_not_ignored(self):
+        for body in ("\n【字幕のフォント】\nどこにもないフォント名\n", "\n【字幕のフォント】どこにもないフォント名\n"):
+            result = self.pick(body)
+            self.assertEqual(kinds(result), ["font"])
+            issue = result.issues[0]
+            self.assertIn("どこにもないフォント名", issue.message)
+            text = "【字幕】" + body
+            fixed = instructions.parse(instructions.replace_lines(text, {text.count("\n", 0, text.index("どこ")) + 1: issue.options[0].edit[issue.no]}))
+            self.assertEqual(([l.text for l in fixed.font], fixed.strays), (["ゴシック体"], []))
+
+    def test_missing_style_is_asked(self):
+        with mock.patch.object(fonts, "find_style", lambda style: helpers.font() if style == fonts.GOTHIC else None):
+            result = self.pick("\n【字幕のフォント】\n丸ゴシック体\n")
+        self.assertEqual(kinds(result), ["font"])
+        self.assertIn("ゴシック体にする(おすすめ)", result.issues[0].options[0].text)
+
+    def test_one_face_of_a_collection(self):
+        faces = next(((p, f) for _, p in fonts._font_files() for f in fonts._faces(p) if f[0] > 0 and fonts._open(p, f[0])), None)
+        if not faces:
+            self.skipTest("何書体か入ったフォントがない")
+        font = fonts._open(faces[0], faces[1][0])
+        with tempfile.TemporaryDirectory() as folder:
+            alone = fonts.Font(Path(folder) / font.copy_to(Path(folder), "one"), None)
+            self.assertEqual((alone.family, alone.width("描きます", 60)), (font.family, font.width("描きます", 60)))
 
 
 if __name__ == "__main__":

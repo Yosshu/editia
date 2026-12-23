@@ -6,11 +6,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import captions as cap
-from . import media, render, view
+from . import fonts, media, render, view
 from .common import FPS, RULES, fmt_time
 from .fonts import Font
 
-INK, PAPER, SOFT, ACCENT = "#222222", "#f7f5f0", "#777777", "#ff8a00"
+INK, PAPER, SOFT, ACCENT, CARD = "#222222", "#f7f5f0", "#777777", "#ff8a00", "#b9d8e8"
 
 
 def _grab_many(info: dict, jobs: list, folder: Path, w: int, h: int) -> None:
@@ -237,7 +237,10 @@ def layouts_image(state: dict, info: dict, target: Path, font: Font) -> Path:
     step = (width - pad * 2) // columns
     rows = render.rows_needed(len(scenes), columns)
     upper = 150
-    lower = upper + sample_h + 60
+    # 字幕の文字の見本。選べるものが1つしかなければ出さない
+    styles = fonts.available_styles()
+    letters = upper + sample_h + 60
+    lower = letters + (210 if len(styles) > 1 else 0)
     height = lower + 90 + rows * (cell_h + 90) + 20
     with media.workspace() as folder:
         pen = render.TextPen(folder, font)
@@ -255,6 +258,18 @@ def layouts_image(state: dict, info: dict, target: Path, font: Font) -> Path:
             if best:
                 filters.append(f"drawbox=x={x - 6}:y={upper - 6}:w={sample_w + 12}:h={sample_h + 12}:color={render._hex(ACCENT)}:t=6")
                 filters.append(pen.line("おすすめ", f"{x + sample_w}-text_w", upper - 62, 26, ACCENT))
+        if len(styles) > 1:
+            filters.append(pen.line("字幕の文字も選べます", str(pad), letters + 10, 34, INK))
+            card_w = (width - pad * 2 - 20 * 2) // 3
+            for index, style in enumerate(styles):
+                x, y = pad + index * (card_w + 20), letters + 74
+                name = style + ("(おすすめ)" if style == fonts.GOTHIC else "")
+                filters.append(pen.line(name, str(x), y - 20, 24, ACCENT if style == fonts.GOTHIC else INK))
+                filters.append(f"drawbox=x={x}:y={y}:w={card_w}:h=84:color={render._hex(CARD)}:t=fill")
+                sample = render.TextPen(folder, fonts.find_style(style), f"s{index}")
+                rule = RULES["caption"][orientation]
+                filters.append(sample.line("ここを青で塗ります", f"{x + card_w // 2}-text_w/2", y + 42, 46,
+                                           outline=rule["outline"] * 46 / rule["size"]))
         filters.append(pen.line("いつ、どこを映すか", str(pad), lower + 10, 34, INK))
         filters.append(pen.line("だいだい色の枠は、BとCで大きく映す所です。Aは、いつも全体を映します。", str(pad + 340), lower + 12, 22, SOFT))
         jobs = []

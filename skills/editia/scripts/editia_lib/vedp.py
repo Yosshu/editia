@@ -12,7 +12,7 @@ from pathlib import Path
 
 from . import captions as cap
 from .common import RULES, EditiaError, fmt_time, read_text, write_atomic
-from .fonts import Font, browser_font_list
+from .fonts import Font, browser_font_list, from_browser
 
 MIB = 1024 * 1024
 VIDEO, PANEL, OVERVIEW, CAPTIONS, MUSIC = 1, 2, 3, 4, 5
@@ -450,7 +450,7 @@ def add_captions(project: dict, entries: list, font: Font) -> tuple:
         start = round(entry["start"] * fps)
         style, model_lines, area = style_for(start)
         line_height = style.get("size", 64) * style.get("lineHeight", 120) / 100
-        lines = cap.break_lines(entry["phrases"], font, area)
+        lines = cap.break_lines(entry["phrases"], from_browser(style.get("font")) or font, area)
         if lines is None:
             raise EditiaError(f"「{entry['text']}」は長くて2行に入りません。短くするか、2つに分けてください。")
         length = round(((entry["end"] - entry["start"]) if entry["end"] is not None else cap.seconds_to_read(entry["mora"])) * fps)

@@ -8,7 +8,7 @@ import unittest
 import helpers
 from helpers import REPO, SKILL
 from editia_lib import captions as cap
-from editia_lib import vedp
+from editia_lib import fonts, vedp
 from editia_lib.common import RULES
 
 import editia  # noqa: E402  (helpers が場所を教えている)
@@ -106,6 +106,11 @@ class Examples(unittest.TestCase):
 
     def test_vedp_examples(self):
         still, caption, objects = self.blocks("vedp.md")
+        rows = dict(re.findall(r"^\| (明朝体|丸ゴシック体) \| `(.+)` \|$", DOCS["vedp.md"], re.M))
+        self.assertEqual(set(rows), {fonts.MINCHO, fonts.ROUND})
+        for style, row in rows.items():
+            names = [n.strip(' "') for n in json.loads(row).split(",")]
+            self.assertLessEqual(set(names), set(fonts.BROWSER_FONTS[style]), style)
         self.assertEqual({k: caption["params"][k] for k in ("size", "outlineWidth", "color", "outlineColor", "lineHeight")},
                          {k: vedp.caption_params("", 60, 6, 0, 0)[k] for k in ("size", "outlineWidth", "color", "outlineColor", "lineHeight")})
         project = {"format": "vedproj", "formatVersion": 1, "generator": {}, "createdAt": "", "updatedAt": "",

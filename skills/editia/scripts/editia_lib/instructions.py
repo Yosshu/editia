@@ -13,12 +13,15 @@ from .common import fmt_time, nfkc
 SECTIONS = {
     "場面メモ": "memo",
     "字幕": "captions",
+    "字幕のフォント": "font",
     "見せ方": "views",
     "カット": "cuts",
     "元の音": "sound",
     "BGM": "bgm",
 }
 NAMES = {value: key for key, value in SECTIONS.items()}
+# 見出しを短く書き直されても読めるように
+ALIASES = {"フォント": "font", "字幕の文字": "font"}
 
 PREAMBLE = [
     "メイキング動画の指示ファイル",
@@ -31,6 +34,7 @@ PLACE_LINE = "(作品の場所: "
 HINTS = {
     "memo": "(AIが見た内容です。動画には出ません)",
     "captions": "(例 0:05 ここに文章を書きます)",
+    "font": "(「ゴシック体」「明朝体」「丸ゴシック体」、または好きなフォントの名前)",
     "views": "(例 0:18 全体。最後は自動で、完成した絵の全体を見せて終わります)",
     "cuts": "(途中にいらない場面があるときだけ。例 0:25-0:30)",
     "sound": "(「消す」か「残す」)",
@@ -60,6 +64,7 @@ class Parsed:
     memo: list = field(default_factory=list)
     sound: list = field(default_factory=list)
     bgm: list = field(default_factory=list)
+    font: list = field(default_factory=list)
     # 見出しの外などにあって、どこにも入らない行 [(Line, 理由)]
     strays: list = field(default_factory=list)
     sections: set = field(default_factory=set)
@@ -170,11 +175,11 @@ def read_heading(raw: str) -> tuple | None:
     match = _HEADING.match(raw.strip())
     if not match:
         # 閉じる括弧を消してしまった見出し
-        match = re.match(r"^\s*【\s*(場面メモ|字幕|見せ方|カット|元の音|BGM|ＢＧＭ)(.*)$", raw.strip())
+        match = re.match(r"^\s*【\s*(場面メモ|字幕のフォント|字幕|見せ方|カット|元の音|BGM|ＢＧＭ)(.*)$", raw.strip())
         if not match:
             return None
     name = re.sub(r"\s", "", nfkc(match.group(1)))
-    kind = {k.upper(): v for k, v in SECTIONS.items()}.get(name.upper())
+    kind = {k.upper(): v for k, v in {**SECTIONS, **ALIASES}.items()}.get(name.upper())
     if kind is None and not raw.strip().startswith(("【", "［", "[")):
         return None
     return kind, match.group(2).strip()
@@ -235,7 +240,7 @@ def parse(text: str) -> Parsed:
 
 
 def _put(result: Parsed, section: str, no: int, raw: str) -> None:
-    if section in ("sound", "bgm"):
+    if section in ("sound", "bgm", "font"):
         getattr(result, section).append(Line(no, raw, raw.strip()))
     else:
         getattr(result, section).append(read_line(no, raw))
@@ -250,6 +255,7 @@ def template(folder: str, scenes: list, views: list, sound: str | None) -> str:
     out += [write_line(s["start"], s["end"], s["memo"]) for s in scenes]
     out += ["", f"【{NAMES['captions']}】{HINTS['captions']}"]
     out += [f"{fmt_time(s['start'], tenths=True)} " for s in scenes]
+    out += ["", f"【{NAMES['font']}】{HINTS['font']}", "ゴシック体"]
     out += ["", f"【{NAMES['views']}】{HINTS['views']}"]
     out += views
     out += ["", f"【{NAMES['cuts']}】{HINTS['cuts']}", ""]
@@ -294,6 +300,13 @@ def replace_lines(text: str, edits: dict) -> str:
     out = []
     for no, raw in enumerate(lines, 1):
         if no in edits:
+            heading = read_heading(raw) if _heading_kind(raw) else None
+            if heading:
+                # 見出しと同じ行に内容が書いてあるときは、見出しを残して内容だけを入れ替える
+                hint, content = _after_hint(heading[1])
+                kept = raw.rstrip()
+                kept = kept[:len(kept) - len(content)].rstrip() if content else kept
+                out.append(kept + newline)
             out += [entry + newline for entry in edits[no]]
         else:
             out.append(raw)

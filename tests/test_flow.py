@@ -9,7 +9,7 @@ from pathlib import Path
 
 import helpers
 from helpers import FFMPEG, REPO, SKILL, Frame, Sandbox, digest, ffmpeg, loudness, near, run
-from editia_lib import instructions, media
+from editia_lib import fonts, instructions, media
 from editia_lib.common import RULES
 
 COLORS = [(200, 60, 60), (60, 160, 60), (60, 90, 200), (210, 180, 60), (150, 70, 170), (60, 170, 180),
@@ -389,6 +389,31 @@ class Resume(FlowCase):
         run("draft", work, "--scenes", work / "scenes.json")
         self.assertIn("0:01 のこる文章です", (work / "instructions.txt").read_text(encoding="utf-8-sig"))
         self.assertTrue(list((work / "old").glob("instructions-*.txt")))
+
+    @unittest.skipUnless(fonts.find_style(fonts.MINCHO), "明朝体がない")
+    def test_caption_font(self):
+        work = self.begin(color_clip(self.dir / "a.mp4", 8))
+        self.write(work, "0:01 青で|塗ります")
+        before = (work / "instructions.txt").read_text(encoding="utf-8-sig")
+        run("make", work)
+        self.assertIn("明朝体", run("layout", work, "--font", "明朝体"))
+        after = (work / "instructions.txt").read_text(encoding="utf-8-sig")
+        views = [t[t.index("【見せ方】"):t.index("【カット】")] for t in (before, after)]
+        self.assertEqual(views[0], views[1], "フォントだけを変えたのに、見せ方の行が変わった")
+        self.assertIn("青で塗ります", after)
+        run("make", work)
+        frames = [Frame(work / f"final-{n}.mp4", 1.5) for n in (1, 2)]
+        self.assertTrue(all(f.rows_with_caption() for f in frames))
+        self.assertNotEqual(frames[0].data, frames[1].data, "字幕の文字が変わっていない")
+        run("vedp", work)
+        made = json.loads((work / "edit-1.vedp").read_text(encoding="utf-8"))
+        style = next(o for o in made["scenes"][0]["objects"] if o["type"] == "text")["params"]["font"]
+        self.assertTrue(style.strip('"').startswith(fonts.find_style(fonts.MINCHO).family), style)
+        # 録画と同じ場所に置いた、フォントのファイル
+        given = fonts.find_style(fonts.MINCHO).path
+        shutil.copyfile(given, self.dir / ("mine" + given.suffix))
+        run("layout", work, "--font", "mine" + given.suffix)
+        self.assertIn("問題はありません", run("check", work))
 
     def test_work_never_goes_into_the_skill(self):
         clip = color_clip(self.dir / "a.mp4", 4)
