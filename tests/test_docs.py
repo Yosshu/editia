@@ -1,0 +1,164 @@
+"""手順書と資料が、スクリプトの動きと合っているかを調べる。"""
+import json
+import re
+import subprocess
+import sys
+import unittest
+
+import helpers
+from helpers import REPO, SKILL
+from editia_lib import captions as cap
+from editia_lib import vedp
+from editia_lib.common import RULES
+
+import editia  # noqa: E402  (helpers が場所を教えている)
+
+DOCS = {p.name: p.read_text(encoding="utf-8") for p in [SKILL / "SKILL.md", *sorted((SKILL / "references").glob("*.md"))]}
+
+
+class Docs(unittest.TestCase):
+    def test_skill_header(self):
+        head = re.match(r"---\n(.*?)\n---\n", DOCS["SKILL.md"], re.S).group(1)
+        fields = dict(line.split(": ", 1) for line in head.splitlines())
+        self.assertEqual(fields["name"], SKILL.name)
+        self.assertLessEqual(len(fields["description"]), 1024)
+        self.assertLessEqual(len(DOCS["SKILL.md"].splitlines()), 200, "最初に読む手順書は短くする")
+
+    def test_links_exist_and_every_reference_is_reachable(self):
+        for name, text in DOCS.items():
+            base = SKILL if name == "SKILL.md" else SKILL / "references"
+            for link in re.findall(r"\]\(([^)#]+)\)", text):
+                if not link.startswith("http"):
+                    self.assertTrue((base / link).exists(), f"{name}: {link}")
+        for path in (SKILL / "references").glob("*.md"):
+            self.assertIn(f"references/{path.name}", DOCS["SKILL.md"])
+        readme = (REPO / "README.md").read_text(encoding="utf-8")
+        for link in re.findall(r"\]\(([^)#]+)\)|src=\"([^\"]+)\"", readme):
+            link = link[0] or link[1]
+            if not link.startswith("http"):
+                self.assertTrue((REPO / link).exists(), f"README.md: {link}")
+
+    def test_commands_exist(self):
+        parser = editia.build_parser()
+        commands = next(a for a in parser._actions if a.dest == "command").choices
+        used = set()
+        for name, text in DOCS.items():
+            for command, rest in re.findall(r"\beditia ([a-z][a-z-]+)([^`\n]*)", text):
+                self.assertIn(command, commands, name)
+                used.add(command)
+                for option in re.findall(r"(--[a-z]+)", rest.split("#")[0]):
+                    self.assertIn(option, commands[command].format_help(), f"{name}: editia {command} {option}")
+        self.assertLessEqual({"start", "shape", "analyze", "draft", "layout", "receive", "check", "answer", "make", "vedp", "vedp-add", "status"}, used)
+
+    def test_chat_file_is_current(self):
+        done = subprocess.run([sys.executable, "-B", str(REPO / "tools" / "build_chat.py"), "--check"], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def test_file_names_are_english(self):
+        listed = subprocess.run(["git", "-c", "core.quotepath=off", "ls-files", "-co", "--exclude-standard"], cwd=REPO, capture_output=True, text=True, encoding="utf-8").stdout
+        for name in listed.splitlines():
+            self.assertRegex(name, r"^[A-Za-z0-9._/-]+$")
+            self.assertNotRegex(name, r"\.(mp4|mov|webm|mp3|wav|vedp|vedz)$", "動画や作品は入れない")
+
+
+class Numbers(unittest.TestCase):
+    """資料に書いた数値が、rules.json と同じか。"""
+
+    def has(self, name: str, text: str):
+        self.assertIn(text, DOCS[name], f"{name} の数値が rules.json と違う")
+
+    def test_captions(self):
+        rule = RULES["caption"]
+        self.has("captions.md", f"1秒に{rule['mora_per_second']}音 + {rule['extra_seconds']}秒。最短{rule['min_seconds']}秒")
+        self.has("captions.md", f"最大{rule['max_lines']}行")
+        self.has("captions.md", f"{rule['max_delay_seconds']}秒以内なら")
+        for orientation, name in (("portrait", "縦型 1080×1920"), ("landscape", "横型 1920×1080")):
+            half = RULES["canvas"][orientation][1] / 2
+            for position, label in (("bottom", "下"), ("top", "上")):
+                area = cap.caption_area(orientation, position, None)
+                one, two = (round(cap.block_middle(area, n) - half) for n in (1, 2))
+                letters = int((area["max_width"] - area["outline"] * 2) // area["size"])
+                self.has("vedp.md", f"| {name} | {label} | {one} | {two} | {letters} |")
+
+    def test_views(self):
+        self.has("vedp.md", f"最後の{RULES['view']['ending_seconds']}秒は")
+        self.has("vedp.md", f"{RULES['view']['move_seconds']}秒かけて動かす")
+        self.has("vedp.md", f"A の{RULES['view']['max_zoom']}倍と `{RULES['view']['max_enlarge'] * 100:.0f}` を超えない")
+        side = RULES["side_by_side"]
+        self.has("vedp.md", f"から{side['fade_seconds']}秒で消す")
+        (lw, lh), (pw, ph) = side["landscape"]["overview_max"], side["portrait"]["overview_max"]
+        self.has("vedp.md", f"| {lw}÷w と {lh}÷h の小さいほう | {pw}÷w と {ph}÷h の小さいほう |")
+        self.has("vedp.md", f"w×k + {side['margin'] * 2}、高さ 1080")
+        self.has("vedp.md", f"`P` = h×k + {side['portrait']['overview_top'] + side['margin']}")
+        self.has("vedp.md", f"`y` = {side['portrait']['overview_top']} + h×k÷2 − 960")
+
+    def test_sound(self):
+        sound = RULES["sound"]
+        self.has("vedp.md", f"\"loop\": true, \"volume\": {sound['bgm_volume']}, \"fadeOut\": {sound['fade_out_seconds']}")
+        self.has("vedp.md", f"`volume` を `{sound['bgm_volume_with_original']}` にする")
+
+
+class Examples(unittest.TestCase):
+    """資料の例が、そのまま使えるか。"""
+
+    def blocks(self, name: str) -> list:
+        return [json.loads(b) for b in re.findall(r"```json\n(.*?)```", DOCS[name], re.S)]
+
+    def test_vedp_examples(self):
+        caption, objects = self.blocks("vedp.md")
+        self.assertEqual({k: caption["params"][k] for k in ("size", "outlineWidth", "color", "outlineColor", "lineHeight")},
+                         {k: vedp.caption_params("", 60, 6, 0, 0)[k] for k in ("size", "outlineWidth", "color", "outlineColor", "lineHeight")})
+        project = {"format": "vedproj", "formatVersion": 1, "generator": {}, "createdAt": "", "updatedAt": "",
+                   "settings": {"width": 1920, "height": 1080, "fps": {"num": 30, "den": 1}, "backgroundColor": "#000000"},
+                   "assets": [{"id": "as_1", "kind": "video", "name": "a.mp4", "mimeType": "video/mp4", "size": 1, "lastModified": 1, "fingerprint": "x"}],
+                   "rootSceneId": "s", "scenes": [{"id": "s", "layers": [], "objects": objects}]}
+        self.assertEqual(vedp.check(project), [])
+        # 例の数字が、スクリプトの計算と同じ
+        side = cap.side_layout("landscape", 1080, 1440)
+        width = side["panel"][2] - side["panel"][0]
+        self.assertEqual(objects[1]["params"]["width"], width)
+        self.assertEqual(objects[1]["params"]["x"], 960 - width / 2)
+        self.assertEqual(objects[2]["params"]["scale"], round(side["overview_scale"] * 100, 2))
+        self.assertEqual(objects[0]["params"]["x"]["keys"][0]["v"], -width / 2)
+        self.assertAlmostEqual(objects[0]["params"]["scale"]["keys"][0]["v"], (1920 - width) / 1080 * 100, places=1)
+
+    def test_scenes_and_words_examples(self):
+        import tempfile
+        from pathlib import Path
+        scenes = self.blocks("scenes.md")[0]
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "s.json"
+            path.write_text(json.dumps(scenes, ensure_ascii=False), encoding="utf-8")
+            self.assertEqual(len(editia._read_scenes(str(path), 57)["scenes"]), 3)
+        words = self.blocks("captions.md")[0]
+        for text in words:
+            self.assertEqual(cap.words_for(text, words)["problem"], "")
+
+    def test_instruction_file_example(self):
+        from editia_lib import instructions
+        text = re.search(r"```text\n(.*?)```", DOCS["instruction-file.md"], re.S).group(1)
+        parsed = instructions.parse(text)
+        self.assertEqual((len(parsed.captions), len(parsed.views), parsed.strays), (3, 3, []))
+        self.assertTrue(all(l.status == "ok" for l in parsed.captions + parsed.views + parsed.memo))
+
+
+class Safety(unittest.TestCase):
+    """守ること: 通信しない、勝手に入れない。"""
+
+    def test_scripts_do_not_connect_or_install(self):
+        for path in (SKILL / "scripts").rglob("*.py"):
+            text = path.read_text(encoding="utf-8")
+            self.assertNotRegex(text, r"(?m)^\s*(import|from) (socket|urllib|http|ftplib|smtplib|ssl|requests|asyncio)\b", path.name)
+            self.assertNotRegex(text, r"shell=True|os\.system|eval\(|exec\(", path.name)
+            for call in re.findall(r"subprocess\.\w+\(([^)]*)", text):
+                self.assertNotRegex(call, r"\b(brew|apt|apt-get|winget|pip)\b", path.name)
+
+    def test_only_standard_library(self):
+        known = set(sys.stdlib_module_names) | {"editia_lib", "__future__"}
+        for path in (SKILL / "scripts").rglob("*.py"):
+            for name in re.findall(r"(?m)^(?:import|from) ([a-z_]+)", path.read_text(encoding="utf-8")):
+                self.assertIn(name, known, path.name)
+
+
+if __name__ == "__main__":
+    unittest.main()

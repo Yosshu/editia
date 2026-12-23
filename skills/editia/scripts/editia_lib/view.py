@@ -36,6 +36,9 @@ def _focus(orientation: str, position: str, area: list, loose: int = 0) -> list:
         top, bottom = VIEW["safe_top_portrait"], VIEW["safe_bottom_portrait"]
         if loose == 2:
             bottom = VIEW["loose_bottom_portrait"]
+            if area[1]:
+                # 上に全体図がある分だけ絵が下がり、字幕が絵の真ん中に来てしまうので、控えめにする
+                bottom = (VIEW["safe_bottom_portrait"] + bottom) / 2
     else:
         edge = VIEW["safe_edge_landscape"]
         top, bottom = edge, RULES["canvas"][orientation][1] - edge

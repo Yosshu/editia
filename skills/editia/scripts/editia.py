@@ -164,6 +164,13 @@ def cmd_look(args) -> int:
     finish = min(length, parse_time(args.end)) if args.end else length
     if finish <= begin:
         raise EditiaError("終わりの時刻が、始まりより前です。")
+    if args.ends:
+        # 切ってよいかを確かめてもらうための、最初と最後の2コマ
+        target = next_free(work.folder, "cut", ".jpg")
+        looks.contact_sheet(info, [offset + begin, offset + finish - 0.05], target, font, offset=offset, cell=620, columns=2,
+                            notes=["ここから", "ここまで"])
+        print(f"{target}\n時刻は{base}の時刻。使う人に見せて、この間を切ってよいかを確かめる。")
+        return 0
     count = max(1, min(48, args.count))
     times = [offset + begin + (finish - begin) * (i + 0.5) / count for i in range(count)]
     target = next_free(work.folder, "look", ".jpg")
@@ -858,6 +865,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--from", dest="start", help="始まりの時刻")
     p.add_argument("--to", dest="end", help="終わりの時刻")
     p.add_argument("--count", type=int, default=24, help="コマの数(48まで)")
+    p.add_argument("--ends", action="store_true", help="--from と --to の、最初と最後の2コマだけを大きく並べる(カットの確認用)")
     p.add_argument("--at", help="この時刻の1コマを、位置(%%)の目盛り付きで出す")
     p.add_argument("--box", help="--at の画像に描く枠。左,上,右,下(%%)")
     p.add_argument("--recording", action="store_true", help="元の録画の時刻で見る")
