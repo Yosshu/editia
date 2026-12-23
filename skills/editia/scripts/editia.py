@@ -169,7 +169,7 @@ def cmd_look(args) -> int:
         target = next_free(work.checks, "cut", ".jpg")
         looks.contact_sheet(info, [offset + begin, offset + finish - 0.05], target, font, offset=offset, cell=620, columns=2,
                             notes=["ここから", "ここまで"])
-        print(f"{target}\n時刻は{base}の時刻。使う人に見せて、この間を切ってよいかを確かめる。")
+        print(f"{target}\n時刻は{base}の時刻。使う人に見せて、この間を切ってよいかを確かめる(時刻で頼まれたカットなら、いらない)。")
         return 0
     count = max(1, min(48, args.count))
     times = [offset + begin + (finish - begin) * (i + 0.5) / count for i in range(count)]
@@ -571,11 +571,13 @@ def _print_issues(result) -> None:
     if result.issues:
         print(f"確かめたいことが {len(result.issues)} つあります。1回にまとめて、使う人に伝える。\n")
         for issue in result.issues:
-            print(f"[{issue.id}] {issue.message}")
+            where = f"(ファイルの{issue.no}行目)" if issue.no else ""
+            print(f"[{issue.id}] {issue.message}{where}")
             for letter, option in zip("ABCDEFG", issue.options):
                 kind = "" if option.edit is not None or option.accept else "  ※AIが指示ファイルを直す"
                 print(f"    {letter}: {option.text}{kind}")
-        print("\n返事をもらったら、answer <作品> ID=A のように記録する。※の付いた案は、AIが指示ファイルを直す。")
+        print("\n伝える前に、字幕の内容と、その時刻の絵が合っているかを look で見る(ここでは文字しか調べていない)。合わなければ、合う時刻の案を足す。")
+        print("返事をもらったら、answer <作品> ID=A のように記録する。※の付いた案と、自分で足した案は、AIが指示ファイルを直す。")
     if result.notes:
         print("報告すること(使う人の返事はいらない):")
         for note in result.notes:

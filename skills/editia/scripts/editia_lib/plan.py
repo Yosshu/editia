@@ -143,12 +143,12 @@ class Compiler:
             if nfkc(line.text).strip(" ()（）。") in ("なし", "無し", "ない") and line.start is None:
                 continue
             if line.start is None:
-                self.issue("cut", line.raw, f"【カット】の{line.no}行目「{line.raw.strip()}」は、どこからどこまで切るのか分かりません。",
+                self.issue("cut", line.raw, f"【カット】の「{line.raw.strip()}」は、どこからどこまで切るのか分かりません。",
                            [Option("「0:25-0:30」のように、始まりと終わりを決める"),
                             Option("ここは切らない", edit={line.no: []})], line.no)
                 continue
             if line.end is None:
-                self.issue("cut", line.raw, f"【カット】の{line.no}行目「{line.raw.strip()}」には、終わりの時刻がありません。",
+                self.issue("cut", line.raw, f"【カット】の「{line.raw.strip()}」には、終わりの時刻がありません。",
                            [Option(f"「{fmt_time(line.start, True)}-{fmt_time(line.start + 5, True)}」のように、終わりを決める"),
                             Option("ここは切らない", edit={line.no: []})], line.no)
                 continue
@@ -157,7 +157,7 @@ class Compiler:
             start, end = frames(line.start), frames(line.end)
             if end <= start:
                 fixed = write_line(line.end, line.start, line.text)
-                self.issue("cut", line.raw, f"【カット】の{line.no}行目「{line.raw.strip()}」は、終わりが始まりより前です。",
+                self.issue("cut", line.raw, f"【カット】の「{line.raw.strip()}」は、終わりが始まりより前です。",
                            [Option(f"「{fixed}」の書き間違いとして直す(おすすめ)", edit={line.no: [fixed]}),
                             Option("ここは切らない", edit={line.no: []})], line.no)
                 continue
@@ -167,7 +167,7 @@ class Compiler:
                 if start < self.total:
                     fixed = write_line(line.start, self.total / FPS, line.text)
                     options.insert(0, Option(f"終わりを動画の最後({last})にする(おすすめ)", edit={line.no: [fixed]}))
-                self.issue("cut", line.raw, f"【カット】の{line.no}行目「{line.raw.strip()}」は、動画の長さ({last})を超えています。", options, line.no)
+                self.issue("cut", line.raw, f"【カット】の「{line.raw.strip()}」は、動画の長さ({last})を超えています。", options, line.no)
                 if start >= self.total:
                     continue
             cuts.append((start, min(end, self.total)))
@@ -216,7 +216,7 @@ class Compiler:
 
     def _confirm_reading(self, line, section: str) -> None:
         self.issue("read", f"{line.no}|{line.raw}",
-                   f"【{section}】の{line.no}行目「{line.raw.strip()}」は、書き方が少し違います。"
+                   f"【{section}】の「{line.raw.strip()}」は、書き方が少し違います。"
                    f"「{line.reading}」と読みましたが、合っていますか?",
                    [Option(f"合っている。「{line.reading}」に書き直す(おすすめ)", edit={line.no: [line.reading]}),
                     Option("違う(正しい時刻と文章を教えてもらう)")], line.no)
@@ -224,7 +224,7 @@ class Compiler:
     def _read_strays(self) -> None:
         for line, why in self.parsed.strays:
             fixed = line.reading or write_line(line.start, line.end, line.text) if line.start is not None else line.raw.strip()
-            self.issue("stray", line.raw, f"{line.no}行目「{line.raw.strip()}」は、{why}にあるので、動画に入りません。",
+            self.issue("stray", line.raw, f"「{line.raw.strip()}」は、{why}にあるので、動画に入りません。",
                        [Option(f"字幕なら、【字幕】の中に「{fixed}」と移す(おすすめ)"),
                         Option("動画には使わない", accept=True)], line.no)
 
@@ -234,7 +234,7 @@ class Compiler:
             if line.text and nfkc(line.text).strip() not in known:
                 fixed = line.reading or (write_line(line.start, line.end, line.text) if line.start is not None else line.text)
                 self.issue("memo", line.raw,
-                           f"【場面メモ】の{line.no}行目「{line.raw.strip()}」が書き変わっています。場面メモは動画に出ません。",
+                           f"【場面メモ】の「{line.raw.strip()}」が書き変わっています。場面メモは動画に出ません。",
                            [Option(f"字幕のつもりなら、【字幕】の中に「{fixed}」と移す"),
                             Option("メモのままでよい", accept=True)], line.no)
 
@@ -252,7 +252,7 @@ class Compiler:
         shots, before = [], None
         for line in self.parsed.views:
             if line.start is None:
-                self.issue("view", f"{line.no}|{line.raw}", f"【見せ方】の{line.no}行目「{line.raw.strip()}」に、時刻がありません。",
+                self.issue("view", f"{line.no}|{line.raw}", f"【見せ方】の「{line.raw.strip()}」に、時刻がありません。",
                            [Option("いつからかを確かめて、「0:18 全体」のように時刻を書く")], line.no)
                 continue
             if not line.text:
@@ -261,12 +261,12 @@ class Compiler:
                 self._confirm_reading(line, "見せ方")
             if line.start * FPS >= self.total:
                 self.issue("view", f"{line.no}|{line.raw}",
-                           f"【見せ方】の{line.no}行目「{line.raw.strip()}」は、動画の長さ({fmt_time(self.total / FPS, True)})を超えています。",
+                           f"【見せ方】の「{line.raw.strip()}」は、動画の長さ({fmt_time(self.total / FPS, True)})を超えています。",
                            [Option("正しい時刻に直す"), Option("この行を消す", edit={line.no: []})], line.no)
                 continue
             if before is not None and line.start < before:
                 self.issue("view", f"{line.no}|{line.raw}",
-                           f"【見せ方】の{line.no}行目「{line.raw.strip()}」は、前の行より早い時刻です。",
+                           f"【見せ方】の「{line.raw.strip()}」は、前の行より早い時刻です。",
                            [Option("書いた時刻のまま使う(並びは自動でそろえる。おすすめ)", accept=True),
                             Option("正しい時刻に直す")], line.no)
             before = line.start
@@ -274,14 +274,14 @@ class Compiler:
             scene = self._scene_at(line.start)
             if read["mode"] is None:
                 self.issue("view", f"{line.no}|{line.raw}",
-                           f"【見せ方】の{line.no}行目「{line.raw.strip()}」が、どの見せ方か分かりません。",
+                           f"【見せ方】の「{line.raw.strip()}」が、どの見せ方か分かりません。",
                            [Option("「全体」「(場所)に寄る」「(場所)と全体を並べる」のどれかに直す")], line.no)
                 continue
             box = view.union([places[p] for p in read["places"]]) if read["places"] else None
             if read["mode"] != "A" and not box:
                 if read["unknown"]:
                     self.issue("place", read["unknown"],
-                               f"【見せ方】の{line.no}行目「{line.raw.strip()}」の「{read['unknown']}」が、絵のどこか分かりません。",
+                               f"【見せ方】の「{line.raw.strip()}」の「{read['unknown']}」が、絵のどこか分かりません。",
                                [Option(f"AIがその時刻のコマを見て、place コマンドで「{read['unknown']}」の場所を決める(使う人に聞く前に、まず見る)")],
                                line.no)
                 elif scene and scene.get("box"):
@@ -404,7 +404,7 @@ class Compiler:
             options.insert(0 if unfinished else 1, follow)
         options[0].text += "(おすすめ)"
         self.issue("untimed", f"{item.no}|{item.raw}",
-                   f"【字幕】の{item.no}行目「{short(item.text, 30)}」に、時刻がありません。", options, item.no)
+                   f"【字幕】の「{short(item.text, 30)}」に、時刻がありません。", options, item.no)
 
     def _likely_time(self, seconds: float, low: float, high: float) -> float | None:
         """数字を1つ打ち間違えたと考えて、low と high の間に入る時刻を探す。"""
@@ -434,7 +434,7 @@ class Compiler:
         after = min(after, self.total / FPS)
         if end is not None and end <= start:
             fixed = write_line(item.end, item.start, item.text)
-            self.issue("clock", key, f"【字幕】の{item.no}行目「{short(item.raw.strip(), 30)}」は、終わりの時刻が始まりより前です。",
+            self.issue("clock", key, f"【字幕】の「{short(item.raw.strip(), 30)}」は、終わりの時刻が始まりより前です。",
                        [Option(f"始まりと終わりを入れ替えて「{fmt_time(item.end, True)}-{fmt_time(item.start, True)}」にする(おすすめ)", edit={item.no: [fixed]}),
                         Option(f"始まりだけにして「{fmt_time(item.start, True)}」にする", edit={item.no: [write_line(item.start, None, item.text)]})], item.no)
             return False
@@ -450,7 +450,7 @@ class Compiler:
                 options.append(Option(f"{fmt_time(likely, True)} の書き間違いとして直す(おすすめ)",
                                       edit={item.no: [write_line(likely, None, item.text)]}))
             options.append(Option("正しい時刻を教えてもらう"))
-            self.issue("clock", key, f"【字幕】の{item.no}行目「{short(item.raw.strip(), 30)}」は、動画の長さ({last})を超えています。", options, item.no)
+            self.issue("clock", key, f"【字幕】の「{short(item.raw.strip(), 30)}」は、動画の長さ({last})を超えています。", options, item.no)
             return False
         entry["start"], entry["end"] = start, end
         if start < frames(max(0, before)) and before >= 0:
@@ -462,7 +462,7 @@ class Compiler:
                 fix = Option(f"{fmt_time(likely, True)} の書き間違いとして直す", edit={item.no: [write_line(likely, None, item.text)]})
                 options = [fix, keep] if near else [keep, fix]
             options[0].text += "(おすすめ)"
-            self.issue("order", key, f"【字幕】の{item.no}行目「{short(item.raw.strip(), 30)}」は、前の行の字幕より早い時刻です。", options, item.no)
+            self.issue("order", key, f"【字幕】の「{short(item.raw.strip(), 30)}」は、前の行の字幕より早い時刻です。", options, item.no)
         return True
 
     def _check_cut(self, entry: dict) -> bool:
@@ -487,7 +487,7 @@ class Compiler:
         options.append(Option("カットの場所を変える"))
         options.append(Option("このまま(カットのつなぎ目から出す)", accept=True))
         self.issue("cutcap", f"{item.raw.strip()}|{cut_text}",
-                   f"【字幕】の{item.no}行目「{short(item.text, 30)}」が、カットする場所({cut_text})に重なっています。", options, item.no)
+                   f"【字幕】の「{short(item.text, 30)}」が、カットする場所({cut_text})に重なっています。", options, item.no)
         if entry["until"] is not None and entry["until"] - entry["at"] < SLACK:
             entry["until"] = None
         return True

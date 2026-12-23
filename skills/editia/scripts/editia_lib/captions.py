@@ -56,7 +56,7 @@ def words_for(text: str, words: dict) -> dict:
     phrases = entry.get("phrases") or []
     found = {"reading": reading, "phrases": phrases, "mora": None, "problem": ""}
     if not reading:
-        found["problem"] = "読み(reading)が空です"
+        found["problem"] = "読み(reading)が空です" if phrases else "読み(reading)と区切り(phrases)が空です"
         return found
     mora = count_mora(reading)
     if mora is None:

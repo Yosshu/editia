@@ -51,7 +51,7 @@ https://github.com/Yosshu/editia を使って、この録画でメイキング�
 
 ## AIチャットで使う
 
-コマンドを動かせないAIチャット(Claude、ChatGPT など)でも、字幕や見せ方を足すのを手伝ってもらえます。動画は送りません。
+コマンドを動かせないAIチャットでも、字幕や見せ方を足すのを手伝ってもらえます。動画は送りません。
 
 1. [video-editor](https://yosshu.github.io/video-editor/) で新しいプロジェクトを作り、録画を置いて保存します(BGMを使うなら、曲も置きます)。
 2. できた `.vedp` ファイルと、[editia-chat.md](editia-chat.md) をチャットに渡し、「これを使って、メイキング動画にして」と頼みます。
@@ -60,7 +60,7 @@ https://github.com/Yosshu/editia を使って、この録画でメイキング�
 - [editia-chat.md](editia-chat.md) は、必要な手順を1つにまとめたファイルです。添付するか、中身を全部貼ってください。URLを読めるAIなら、`https://raw.githubusercontent.com/Yosshu/editia/main/editia-chat.md` を渡すだけでも使えます。
 - チャットのAIは、録画の中身を見られません。いつ、どこを描いているかは、教えてあげてください。見せ方の見本画像や、完成動画も作れません。
 - ファイルを返せないAIのときは、返ってきた文章を `.vedp` として保存する方法を、AIが案内します。
-- Claude 以外のAIチャットでは、未確認です。
+- 確かめたのは、コマンドを使わせない Claude に、2つのファイルだけを渡した場合です。実際のチャット画面と、ほかのAIチャットでは未確認です。
 
 ## できないこと
 
