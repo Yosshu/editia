@@ -494,8 +494,14 @@ class Resume(FlowCase):
 
 class MissingTools(unittest.TestCase):
     def test_without_ffmpeg(self):
-        env = {"PATH": "/nonexistent", "EDITIA_FFMPEG": "", "EDITIA_FFPROBE": ""}
-        said = run("doctor", code=1, env=env)
+        # editia は、PATH にない決まった場所でも ffmpeg を探す。入っているパソコンでも試せるように、そこも空にする
+        box = Sandbox()
+        self.addCleanup(box.close)
+        script = box.path / "without_ffmpeg.py"
+        script.write_text(f"import sys\nsys.path.insert(0, {str(SKILL / 'scripts')!r})\nimport editia\n"
+                          "editia.media.EXTRA_PLACES.clear()\nsys.exit(editia.main())\n", encoding="utf-8")
+        env = {"PATH": "/nonexistent", "EDITIA_FFMPEG": "", "EDITIA_FFPROBE": "", "PYTHONDONTWRITEBYTECODE": "1"}
+        said = run("doctor", code=1, script=script, env=env)
         self.assertIn("ffmpeg: 見つかりません", said)
         self.assertNotIn("Traceback", said)
 
